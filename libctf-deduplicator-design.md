@@ -102,21 +102,19 @@ mapping must have a single consistent root-visibility.)
 
 * If there is a CU mapping in force, determine the mapping from input dict to
   CU-mapped dict (i.e., from file in kernel module to child dict for one
-  module).  For every CU-mapped (output) dict, open the corresponding input
-  dicts and group them into the output.  Emit into the output accordingly, then
-  close the input dicts.
+  module).  Iff the mapping reduces the number of dicts, we need a first pass to
+  handle that.
 
-  Conflicting types are dangerously ambiguous in this case: we avoid disaster by
-  marking them all as non-root-visible, so the user cannot reference them
-  directly but can chase them from other types.  (We can keep the links right
-  easily, because we are working from hashes of types rather than names at this
-  stage).
+  For every CU-mapped (output) dict, open the corresponding input dicts and
+  group them into the output.  Emit into the output accordingly, then close the
+  input dicts.  Conflicting types are dangerously ambiguous in this case: we
+  avoid disaster by marking them all as non-root-visible, so the user cannot
+  reference them directly but can chase them from other types.  (We can keep the
+  links right easily, because we are working from hashes of types rather than
+  names at this stage).
 
-  If no CU mapping is in force, emit into an output with the same name as the
-  input.  This stage is useful even in this case, because it eliminates any
-  within-CU redundancy in the input dict (redundant slices, primitive types,
-  structures etc). It is possible to optimize here by avoiding most of the
-  hashing, but this is probably not worth it.
+  If no CU mapping is in force, this step can be entirely skipped without
+  negative consequences (speeding up ld, which never uses one).
 
   This pass always passes in FALSE for the final link flag.
 
