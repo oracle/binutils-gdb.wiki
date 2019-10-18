@@ -16,52 +16,59 @@ Here's how to group a set of dictionaries:
    recursive hash of this type and all types it recursively references, except
    that whenever a reference to a structure, union or enum is found, it is
    hashed as if it were a forward (a hash of type kind and name) even if it is
-   an actual struct/union/enum.  For all root-visible types with names, remember
-   the mapping from name of type in the appropriate CTF namespace -> list of
-   FE-hash value: also remember the mapping from FE-hash values to the set of
-   input types with that hash.
+   an actual struct/union/enum. We remember this hash in ctf_dedup_type_hashed
+   in the relevant input (at this stage, as a pure optimization to speed up
+   hashing of other things that cite the same type in this input: it is not
+   otherwise used).
 
- * Go through the name -> FE-hash mapping for all CTF namespaces in turn.  Any
-   name with many FE hashes associated with it is ambiguous: mark all but the
-   most common FE hash as conflicting in the output.  We don't need the FE hashes
-   any more after this: we can throw them away, and all the mappings that relate
-   to them.
+   For all root-visible types with names, remember (in the output) the mapping
+   from name of type in the appropriate CTF namespace -> list of FE-hash value,
+   in ctf_dedup_name_hashes.
+
+ * Go through ctf_dedup_name_hashes for all CTF namespaces in turn.  Any name
+   with many FE hashes associated with it is necessarily ambiguous: mark all but
+   the most common FE hash as conflicting (in the output).  We don't need the FE
+   hashes any more after this: we can throw them away, and all the mappings that
+   relate to them.
 
  * Generate real hash values for all types in the inputs, recursively traversing
-   structures and unions' members etc, but still stopping at real forwards.
-   (Check for, and break, cycles, but emit a warning if you find one, and treat
-   the cycle as if it ended in a forward.  This will produce slightly worse
-   output than otherwise but is mostly there to prevent hangs on invalid
-   inputs).  Replace the name->FE-hash mapping with a name->real-hash mapping.
-   Create an extra such mapping in the output dict that maps from all s/u/e
-   names to a list of hashes of the things each points to (*ignoring* forwards):
-   call this the real-struct mapping. Flip through the real-struct mapping after
-   it's built and erase all entries that have more than one entry in the list:
-   transform the list into a simple item for ease of access.
+   structures and unions' members etc, but still stopping at real forwards:
+   repopulate ctf_dedup_type_hashed from scratch.  (Check for, and break,
+   cycles, but emit a warning if you find one, and treat the cycle as if it
+   ended in a forward.  This will produce slightly worse output than otherwise
+   but is mostly there to prevent hangs on invalid inputs).  Replace the
+   name->FE-hash mapping in the output dict with a name->real-hash mapping (in
+   ctf_dedup_name_hashes again).  Create an extra such mapping in the output
+   that maps from all s/u/e names to a list of hashes of the things each points
+   to (*ignoring* forwards): call this the real-struct mapping,
+   ctf_dedup_real_structs. Flip through the real-struct mapping after it's built
+   and erase all entries that have more than one entry in the list: transform
+   the list into a simple item for ease of access.
 
  * The CTF linker has a new 'final link' flag which is flipped on when the CTF
    output is not expected to be fed back into the deduplicator again.  If the
-   final link flag is on, populate a mapping from all forwards in input dicts to
-   their corresponding structures/unions/enums for all forwards that have an
-   s/u/e in scope in the input dict.  Call this the "per-TU forward-unification
-   mapping".
+   final link flag is on, populate a mapping in each input from all forwards in
+   input dicts to their corresponding structures/unions/enums for all forwards
+   that have an s/u/e in scope in that input dict.  Call this the "per-TU
+   forward-unification mapping", ctf_dedup_forward_unification.
 
- * Recompute all real hash values, peeking through the real-struct mapping to
-   find the hashes of forwards (thus, replacing the hashes of such forwards,
-   where used, with the hashes of the structs they point to, as if they were
-   non-forwards), and add a simple mapping of real-hash -> (input dict, type
-   ID).  This mapping corresponds 1:1 with real types in the output, so we can
-   call this the "output mapping". Note that it *still contains* forwards: but
-   types that *reference* them use the hashes of the pointed-to structs
-   instead. Also repopulate the name->real-hash mapping. (Optimization
-   opportunity: we don't need to recompute all hashes, only all hashes
-   potentially affected by the unification above. But it's not clear how to
-   exploit this without much more complex dependency tracking.)
+ * Recompute all real hash values, peeking through the ctf_dedup_real_struct
+   mapping to find the hashes of forwards (thus, replacing the hashes of such
+   forwards, where used, with the hashes of the structs they point to, as if
+   they were non-forwards), and add a simple mapping of real-hash -> (input
+   dict, type ID) in the output.  This mapping corresponds 1:1 with real types
+   in the output, so we can call this the "output mapping",
+   ctf_dedup_output_mapping. Note that it *still contains* forwards: but types
+   that *reference* them use the hashes of the pointed-to structs instead. Also
+   repopulate the name->real-hash mapping. (Optimization opportunity: we don't
+   need to recompute all hashes, only all hashes potentially affected by the
+   unification above. But it's not clear how to exploit this without much more
+   complex dependency tracking.)
 
- * If the final link flag is not on: go through the name->hash mapping for all
-   CTF namespaces: any name with many hashes associated with it which *are not
-   the hashes of forwards* is ambiguous.  Mark all but the most common as
-   conflicting in the output.
+ * If the final link flag is not on: go through the ctf_dedup_name_hashes
+   name->hash mapping for all CTF namespaces: any name with many hashes
+   associated with it which *are not the hashes of forwards* is ambiguous.  Mark
+   all but the most common as conflicting in the output.
 
  * (There is a place here where the output machinery can choose to change some
    unconflicting types to conflicting: see below.)
@@ -69,15 +76,16 @@ Here's how to group a set of dictionaries:
  * Recursively traverse the output mapping: mark all types referencing a type
    marked as conflicting as conflicting themselves.
 
-Actual emission is now a matter of going through the output mapping and emitting
-each type in turn (all the input TUs cited in the output mapping are equivalent
-for this purpose): any type that references types that have not been emitted is
-emitted first, going via the hash as usual.  If the final link flag is on, we
-use the real-struct mapping here, so that forwards that unambiguously reference
-only one struct/union/enum are unified with it and the forward is elided.  If
-the final-link flag is off, no unification is done (because a unified set of
-types, though more convenient for users since they can often ignore forwards,
-will contain cycles, which this algorithm cannot handle).
+Actual emission (not itself part of grouping) is now a matter of going through
+the output mapping and emitting each type in turn (all the input TUs cited in
+the output mapping are equivalent for this purpose): any type that references
+types that have not been emitted is emitted first, going via the hash as usual.
+If the final link flag is on, we use the real-struct mapping here, so that
+forwards that unambiguously reference only one struct/union/enum are unified
+with it and the forward is elided.  If the final-link flag is off, no
+unification is done (because a unified set of types, though more convenient for
+users since they can often ignore forwards, will contain cycles, which this
+algorithm cannot handle).
 
 Note one wrinkle here: if you have two struct foo's with different definitions
 in the input set, they are *not* considered unifiable (since we removed them
