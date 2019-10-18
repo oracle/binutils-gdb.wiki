@@ -81,8 +81,8 @@ Here's how to group a set of dictionaries:
    marked as conflicting as conflicting themselves. No type need be visited more
    than once.  (This recursive traversal method is also used for final emission.)
 
-Actual emission (not itself part of grouping) is now in theory a matter of going
-through the output mapping and emitting each type in turn via the same recursive
+Actual emission (not itself part of grouping) is now a matter of going through
+the output mapping and emitting each type in turn via the same recursive
 traversal method: we track the mapping from hash to output type ID to link
 things together.  If the final link flag is on, we use the forward-elision
 mapping in this recursion, so that forwards that unambiguously reference only
@@ -134,17 +134,19 @@ mapping must have a single consistent root-visibility.)
   This pass always passes in FALSE for the final link flag.
 
 * Now we consider the CU-mapped dicts generated above to be the inputs.  Group
-  them all.  If the link mode is CTF_LINK_SHARE_DUPLICATED, we hook into the
-  place mentioned above where we can transform some unconflicting types to
-  conflicting, and look through the unconflicting types, changing any
-  unconflicting types whose output mapping references only one input dict into a
-  conflicting type.  Following this, for all link modes, conflicting types go
-  into the per-CU dict, and unconflicting types go into the shared dict.  There
-  is no possibility of conflicts at this stage.  We walk through the output
-  mapping once in the output dict, then once again for each potential
-  conflicting dict (-> CU-mapped input). A type goes into (the new dict
-  corresponding to) a given CU-mapped input iff the corresponding dict appears
-  in at least one entry in the ctf_dedup_output_mapping for this type's hash.
+  them all into a single output.  If the link mode is CTF_LINK_SHARE_DUPLICATED,
+  we hook into the place mentioned above where we can transform some
+  unconflicting types to conflicting, and look through the unconflicting types,
+  changing any unconflicting types whose output mapping references only one
+  input dict into a conflicting type.  Following this, for all link modes,
+  conflicting types go into the per-CU dict, and unconflicting types go into the
+  shared dict.  There is no possibility of conflicts at this stage.
+
+  We walk through the output mapping once in the output dict, then once again
+  for each potential conflicting dict (-> CU-mapped input). A type goes into
+  (the new dict corresponding to) a given CU-mapped input iff it is marked as
+  conflicting and the corresponding dict appears in at least one entry in the
+  ctf_dedup_output_mapping for this type's hash.
 
   This stage passes in TRUE for the final link flag if this is a final link
   (e.g. ld without -r: ctfarchive always says TRUE).
