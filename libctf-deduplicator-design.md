@@ -39,11 +39,11 @@ Here's how to group a set of dictionaries:
    but is mostly there to prevent hangs on invalid inputs).  Replace the
    name->FE-hash mapping in the output dict with a name->real-hash mapping (in
    ctf_dedup_name_hashes again).  Create an extra such mapping in the output
-   that maps from all s/u/e names to a list of hashes of the things each points
-   to (*ignoring* forwards): call this the real-struct mapping,
-   ctf_dedup_real_structs. Flip through the real-struct mapping after it's built
-   and erase all entries that have more than one entry in the list: transform
-   the list into a simple item for ease of access.
+   that maps from all s/u/e names to a list of hashes of the underlying
+   structs/unions/enums (*ignoring* forwards): call this the real-struct
+   mapping, ctf_dedup_real_structs. Flip through the real-struct mapping after
+   it's built and erase all entries that have more than one entry in the list:
+   transform the list into a simple item for ease of access.
 
  * The CTF linker has a new 'final link' flag which is flipped on when the CTF
    output is not expected to be fed back into the deduplicator again.  If the
