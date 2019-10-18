@@ -47,10 +47,10 @@ Here's how to group a set of dictionaries:
 
  * The CTF linker has a new 'final link' flag which is flipped on when the CTF
    output is not expected to be fed back into the deduplicator again.  If the
-   final link flag is on, populate a mapping in each input from all forwards in
-   input dicts to their corresponding structures/unions/enums for all forwards
-   that have an s/u/e in scope in that input dict.  Call this the "per-TU
-   forward-unification mapping", ctf_dedup_forward_unification.
+   final link flag is on, populate a mapping in each input from hashes of all
+   forwards in that dict to their corresponding structures/unions/enums for
+   those forwards that have an s/u/e in scope in that input dict.  Call this the
+   "per-TU forward-unification mapping", ctf_dedup_forward_unification.
 
  * Recompute all real hash values, peeking through the ctf_dedup_real_struct
    mapping to find the hashes of forwards (thus, replacing the hashes of such
@@ -60,13 +60,17 @@ Here's how to group a set of dictionaries:
    in the output, so we can call this the "output mapping",
    ctf_dedup_output_mapping. Note that it *still contains* forwards: but types
    that *reference* them use the hashes of the pointed-to structs instead. Also
-   repopulate the name->real-hash mapping. (Optimization opportunity: we don't
-   need to recompute all hashes, only all hashes potentially affected by the
-   unification above. But it's not clear how to exploit this without much more
-   complex dependency tracking.)
+   repopulate the name->real-hash mapping.
 
- * If the final link flag is not on: go through the ctf_dedup_name_hashes
-   name->hash mapping for all CTF namespaces: any name with many hashes
+ * If the final-link flag is on, now that the hashes are stable, replace the
+   real-struct mapping with a forward-elision mapping that maps from hashes of
+   forwards to hashes of the struct/union/enum that should replace
+   them. (Optimization opportunity: we don't need to recompute all hashes, only
+   all hashes potentially affected by the unification above. But it's not clear
+   how to exploit this without much more complex dependency tracking.)
+
+ * If the final link flag is not on, go through the ctf_dedup_name_hashes
+   name->real-hash mapping for all CTF namespaces: any name with many hashes
    associated with it which *are not the hashes of forwards* is ambiguous.  Mark
    all but the most common hash as conflicting in the output.
 
@@ -80,23 +84,24 @@ Here's how to group a set of dictionaries:
 Actual emission (not itself part of grouping) is now in theory a matter of going
 through the output mapping and emitting each type in turn via the same recursive
 traversal method: we track the mapping from hash to output type ID to link
-things together.  If the final link flag is on, we use the real-struct mapping
-in this recursion, so that forwards that unambiguously reference only one
-struct/union/enum are unified with it and the forward is elided.  If the
+things together.  If the final link flag is on, we use the forward-elision
+mapping in this recursion, so that forwards that unambiguously reference only
+one struct/union/enum are unified with it and the forward is elided.  If the
 final-link flag is off, no unification is done (because a unified set of types,
 though more convenient for users since they can often ignore forwards, will
 contain cycles, which this algorithm cannot handle).
 
 Note one wrinkle here: if you have two struct foo's with different definitions
 in the input set, they are *not* considered unifiable (since we removed them
-from the real-struct mapping), so users will have to deal with forwards citing
-them in other TUs. This is a feature: the other TUs might be referencing either
-type, and we cannot tell which it might be.
+from the real-struct and thus the forward-elision mapping), so users will have
+to deal with forwards citing them in other TUs. This is a feature: the other TUs
+might be referencing either type, and we cannot tell which it might be.
 
-If a s/u/e does not appear in the real-struct mapping (and this is a final link)
-we can still arrange to unify it with forwards in the same input dict by looking
-in the per-TU forward-unification mapping for every forward we emit (as with the
-global hash, if there are several and they have distinct hashes, do not unify).
+If a s/u/e does not appear in the forward-elision mapping (and this is a final
+link) we can still arrange to unify it with forwards in the same input dict by
+looking in the per-TU forward-unification mapping for every forward we emit (as
+with the global hash, if there are several and they have distinct hashes, do not
+unify).
 
 Because the recursive traverser visits each type only once (by remembering
 visited hashes), each type is emitted only once (into a given dictionary).
