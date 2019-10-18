@@ -68,24 +68,24 @@ Here's how to group a set of dictionaries:
  * If the final link flag is not on: go through the ctf_dedup_name_hashes
    name->hash mapping for all CTF namespaces: any name with many hashes
    associated with it which *are not the hashes of forwards* is ambiguous.  Mark
-   all but the most common as conflicting in the output.
+   all but the most common hash as conflicting in the output.
 
  * (There is a place here where the output machinery can choose to change some
    unconflicting types to conflicting: see below.)
 
  * Recursively traverse the output mapping: mark all types referencing a type
-   marked as conflicting as conflicting themselves.
+   marked as conflicting as conflicting themselves. No type need be visited more
+   than once.  (This recursive traversal method is also used for final emission.)
 
-Actual emission (not itself part of grouping) is now a matter of going through
-the output mapping and emitting each type in turn (all the input TUs cited in
-the output mapping are equivalent for this purpose): any type that references
-types that have not been emitted is emitted first, going via the hash as usual.
-If the final link flag is on, we use the real-struct mapping here, so that
-forwards that unambiguously reference only one struct/union/enum are unified
-with it and the forward is elided.  If the final-link flag is off, no
-unification is done (because a unified set of types, though more convenient for
-users since they can often ignore forwards, will contain cycles, which this
-algorithm cannot handle).
+Actual emission (not itself part of grouping) is now in theory a matter of going
+through the output mapping and emitting each type in turn via the same recursive
+traversal method: we track the mapping from hash to output type ID to link
+things together.  If the final link flag is on, we use the real-struct mapping
+in this recursion, so that forwards that unambiguously reference only one
+struct/union/enum are unified with it and the forward is elided.  If the
+final-link flag is off, no unification is done (because a unified set of types,
+though more convenient for users since they can often ignore forwards, will
+contain cycles, which this algorithm cannot handle).
 
 Note one wrinkle here: if you have two struct foo's with different definitions
 in the input set, they are *not* considered unifiable (since we removed them
@@ -98,7 +98,8 @@ we can still arrange to unify it with forwards in the same input dict by looking
 in the per-TU forward-unification mapping for every forward we emit (as with the
 global hash, if there are several and they have distinct hashes, do not unify).
 
-We remember the mapping from hash -> type ID so as to emit each only once.
+Because the recursive traverser visits each type only once (by remembering
+visited hashes), each type is emitted only once (into a given dictionary).
 Precisely how this is done depends on the context in which grouping is being
 done: see below.
 
@@ -119,7 +120,8 @@ mapping must have a single consistent root-visibility.)
   avoid disaster by marking them all as non-root-visible, so the user cannot
   reference them directly but can chase them from other types.  (We can keep the
   links right easily, because we are working from hashes of types rather than
-  names at this stage).
+  names at this stage).  Nothing is emitted into any inputs, so their contents
+  don't matter.
 
   If no CU mapping is in force, this step can be entirely skipped without
   negative consequences (speeding up ld, which never uses one).
@@ -133,7 +135,11 @@ mapping must have a single consistent root-visibility.)
   unconflicting types whose output mapping references only one input dict into a
   conflicting type.  Following this, for all link modes, conflicting types go
   into the per-CU dict, and unconflicting types go into the shared dict.  There
-  is no possibility of conflicts at this stage.
+  is no possibility of conflicts at this stage.  We walk through the output
+  mapping once in the output dict, then once again for each potential
+  conflicting dict (-> CU-mapped input). A type goes into (the new dict
+  corresponding to) a given CU-mapped input iff the corresponding dict appears
+  in at least one entry in the ctf_dedup_output_mapping for this type's hash.
 
   This stage passes in TRUE for the final link flag if this is a final link
   (e.g. ld without -r: ctfarchive always says TRUE).
