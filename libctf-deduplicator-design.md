@@ -34,10 +34,8 @@ Here's how to group a set of dictionaries:
 
  * Go through cd_name_hashes for all CTF namespaces in turn.  Any name with many
    FE hashes associated with it is necessarily ambiguous: mark all but the most
-   common FE hash as conflicting, and remember the mapping from type ID to hash
-   value ID for this type, so we can check if particular type IDs were marked as
-   conflicting in this phase.  We don't need the FE hashes any more after this:
-   we can throw them away, and all the mappings that relate to them.
+   common FE hash as conflicting.  We don't need the FE hashes any more after
+   this: we can throw them away, and all the mappings that relate to them.
 
  * Generate real hash values for all types in the inputs, recursively traversing
    structures and unions' members etc, but still stopping at real forwards:
@@ -46,7 +44,7 @@ Here's how to group a set of dictionaries:
    forward.  This will produce slightly worse output than otherwise but is
    mostly there to prevent hangs on invalid inputs).  Replace the name->FE-hash
    mapping with a name->real-hash mapping (in cd_name_hashes again).  Create an
-   extra such mapping that maps from all s/u/e names to a list of hashes of the
+   extra such mapping that maps from all s/u/e names to a set of hashes of the
    underlying structs/unions/enums (*ignoring* forwards): call this the
    real-struct mapping, cd_real_structs. Flip through the real-struct mapping
    after it's built and erase all entries that have more than one associated
@@ -56,9 +54,9 @@ Here's how to group a set of dictionaries:
    output is not expected to be fed back into the deduplicator again.  If the
    final link flag is on, populate a mapping *in each input* from hashes of all
    forwards in that dict to their corresponding structures/unions/enums for
-   those forwards that have an s/u/e in scope and root-visible in that input
-   dict.  Call this the "per-TU forward-unification mapping",
-   cd_forward_unification.  This is the only state stored in the input dicts.
+   those forwards that have an s/u/e in scope in that input dict.  Call this the
+   "per-TU forward-unification mapping", cd_forward_unification.  This is the
+   only state stored in the input dicts.
 
  * Recompute all real hash values, peeking through the cd_real_structs mapping
    to find the hashes of forwards (thus, replacing the hashes of such forwards,
