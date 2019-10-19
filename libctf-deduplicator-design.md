@@ -18,9 +18,9 @@ Here's how to group a set of dictionaries:
    recursive hash of this type and all types it recursively references, except
    that whenever a reference to a structure, union or enum is found, it is
    hashed as if it were a forward (a hash of type kind and name) even if it is
-   an actual struct/union/enum. We remember this hash in cd_type_hashed in the
+   an actual struct/union/enum. We remember this hash in cd_type_hashes in the
    output (at this stage, as a pure optimization to speed up hashing of other
-   things that cite the same type: it is not otherwise used), and in a simple
+   things that cite the same type: it is not otherwise used). and in a simple
    mapping of FE-hash -> set of (input dict, type ID) in the output (the input
    dicts and type IDs are packed together for storage in a single hash
    key/value, and all the hashes are stored in an atoms table, but that is
@@ -41,7 +41,7 @@ Here's how to group a set of dictionaries:
 
  * Generate real hash values for all types in the inputs, recursively traversing
    structures and unions' members etc, but still stopping at real forwards:
-   repopulate cd_type_hashed from scratch.  (Check for, and break, cycles, but
+   repopulate cd_type_hashes from scratch.  (Check for, and break, cycles, but
    emit a warning if you find one, and treat the cycle as if it ended in a
    forward.  This will produce slightly worse output than otherwise but is
    mostly there to prevent hangs on invalid inputs).  Replace the name->FE-hash
