@@ -50,14 +50,6 @@ Here's how to group a set of dictionaries:
    after it's built and erase all entries that have more than one associated
    hash: transform the list into a simple item for ease of access.
 
- * The CTF linker has a new 'final link' flag which is flipped on when the CTF
-   output is not expected to be fed back into the deduplicator again.  If the
-   final link flag is on, populate a mapping *in each input* from hashes of all
-   forwards in that dict to their corresponding structures/unions/enums for
-   those forwards that have an s/u/e in scope in that input dict.  Call this the
-   "per-TU forward-unification mapping", cd_forward_unification.  This is the
-   only state stored in the input dicts.
-
  * Recompute all real hash values, peeking through the cd_real_structs mapping
    to find the hashes of forwards (thus, replacing the hashes of such forwards,
    where used, with the hashes of the structs they point to, as if they were
@@ -66,12 +58,20 @@ Here's how to group a set of dictionaries:
    types that *reference* them use the hashes of the pointed-to structs
    instead. Also repopulate the name->real-hash mapping.
 
- * If the final-link flag is on, now that the hashes are stable, replace the
-   real-struct mapping with a forward-elision mapping that maps from hashes of
-   forwards to hashes of the struct/union/enum that should replace
-   them. (Optimization opportunity: we don't need to recompute all hashes, only
-   all hashes potentially affected by the unification above. But it's not clear
-   how to exploit this without much more complex dependency tracking.)
+ * The CTF linker has a new 'final link' flag which is flipped on when the CTF
+   output is not expected to be fed back into the deduplicator again.  If the
+   final link flag is on, populate a mapping *in each input* from hashes of all
+   forwards in that dict to their corresponding structures/unions/enums for
+   those forwards that have an s/u/e in scope in that input dict.  Call this the
+   "per-TU forward-unification mapping", cd_forward_unification.  This is the
+   only state stored in the input dicts.
+
+ * If the final-link flag is on, replace the real-struct mapping with a
+   forward-elision mapping that maps from hashes of forwards to hashes of the
+   struct/union/enum that should replace them. (Optimization opportunity: we
+   don't need to recompute all hashes, only all hashes potentially affected by
+   the unification above. But it's not clear how to exploit this without much
+   more complex dependency tracking.)
 
  * If the final link flag is not on, go through the cd_name_hashes
    name->real-hash mapping for all CTF namespaces: any name with many hashes
