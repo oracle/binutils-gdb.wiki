@@ -67,11 +67,12 @@ Here's how to group a set of dictionaries:
    only state stored in the input dicts.
 
  * If the final-link flag is on, replace the real-struct mapping with a
-   forward-elision mapping that maps from hashes of forwards to hashes of the
-   struct/union/enum that should replace them. (Optimization opportunity: we
-   don't need to recompute all hashes, only all hashes potentially affected by
-   the unification above. But it's not clear how to exploit this without much
-   more complex dependency tracking.)
+   forward-elision mapping that maps from hashes of unconflicting forwards to
+   hashes of the struct/union/enum that should replace them (call this
+   cd_forward_elision). (Optimization opportunity: we don't need to recompute
+   all hashes, only all hashes potentially affected by the unification
+   above. But it's not clear how to exploit this without much more complex
+   dependency tracking.)
 
  * If the final link flag is not on, go through the cd_name_hashes
    name->real-hash mapping for all CTF namespaces: any name with many hashes
