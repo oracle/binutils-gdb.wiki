@@ -98,7 +98,12 @@ cd_forwards_to_conflicting, and thus be root-visible in the shared type dict:
 this dict is the parent of the TU-specific dict in which the specific forwards
 appear, and we cannot unify types with forwards that are in a different dict,
 even if it is a parent, without a significant format change.  (This case is
-probably so rare that doing any such thing is pointless.)
+probably so rare that doing any such thing is pointless. A possible improvement
+might be that types rendered hidden because they were ambiguous in a many-to-one
+CU mapping -- i.e. types in kernel modules that contain multiple
+distinctly-defined structure definitions -- could be unified with their forwards
+and turned straight into cyclic definitions, but this is *extremely* rare and
+not worth optimizing for, at least not yet.)
 
 Because the recursive traverser visits each type only once (by remembering
 visited hashes), each type is emitted only once (into a given dictionary).
