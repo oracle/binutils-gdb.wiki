@@ -59,13 +59,18 @@ Here's how to group a set of dictionaries:
    types that *reference* them use the hashes of the pointed-to structs
    instead. Also repopulate the name->real-hash mapping.
 
- * Go through the cd_name_hashes name->real-hash mapping for all CTF namespaces:
+ * The CTF linker has a new 'final link' flag which is flipped on when the CTF
+   output is not expected to be fed back into the deduplicator again, in which
+   case cycles are permitted.
+
+   Go through the cd_name_hashes name->real-hash mapping for all CTF namespaces:
    any name with many hashes associated with it which are not the hashes of
    forwards is ambiguous.  Mark all the hashes except those of the forwards as
    conflicting in the output, and note the hashes of the forwards in a new
-   cd_forwards_to_conflicting hash. Any name with one forward and one
-   non-forward associated with it is a forward to a concrete type: note the
-   mapping from forward to type in cd_forward_unification.
+   cd_forwards_to_conflicting hash.  Any name with one forward and one
+   non-forward associated with it is a forward to a concrete type: if the final
+   link flag is on, note the mapping from forward to type in
+   cd_forward_unification.
 
  * (There is a place here where the output machinery can choose to change some
    unconflicting types to conflicting: see below.)
@@ -78,9 +83,7 @@ Here's how to group a set of dictionaries:
 Actual emission (not itself part of grouping) is now a matter of going through
 the output mapping and emitting each type in turn via the same recursive
 traversal method: we track the mapping from hash to output type ID to link
-things together.  The CTF linker has a new 'final link' flag which is flipped on
-when the CTF output is not expected to be fed back into the deduplicator again,
-in which case cycles are permitted.  All unconflicting forwards that appear in
+things together.  All unconflicting forwards that appear in
 cd_forwards_to_conflicting are always emitted with their root-visible flag on:
 if the final link flag is on, all forwards that appear in cd_forward_unification
 are emitted with the same non-root flag as their target: otherwise, such
