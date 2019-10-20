@@ -33,9 +33,9 @@ Here's how to group a set of dictionaries:
    cd_name_hashes.
 
  * Go through cd_name_hashes for all CTF namespaces in turn.  Any name with many
-   FE hashes associated with it is necessarily ambiguous: mark all but the most
-   common FE hash as conflicting.  We don't need the FE hashes any more after
-   this: we can throw them away, and all the mappings that relate to them.
+   FE hashes associated with it is necessarily ambiguous: mark all of them as
+   conflicting.  We don't need the FE hashes any more after this: we can throw
+   them away, and all the mappings that relate to them.
 
  * Generate real hash values for all types in the inputs, recursively traversing
    structures and unions' members etc, but still stopping at real forwards:
@@ -48,7 +48,8 @@ Here's how to group a set of dictionaries:
    underlying structs/unions/enums (*ignoring* forwards): call this the
    real-struct mapping, cd_real_structs. Flip through the real-struct mapping
    after it's built and erase all entries that have more than one associated
-   hash: transform the list into a simple item for ease of access.
+   hash (these entries are ambiguous and hence conflicting): transform the list
+   into a simple item for ease of access.
 
  * Recompute all real hash values, peeking through the cd_real_structs mapping
    to find the hashes of forwards (thus, replacing the hashes of such forwards,
@@ -58,55 +59,43 @@ Here's how to group a set of dictionaries:
    types that *reference* them use the hashes of the pointed-to structs
    instead. Also repopulate the name->real-hash mapping.
 
- * The CTF linker has a new 'final link' flag which is flipped on when the CTF
-   output is not expected to be fed back into the deduplicator again.  If the
-   final link flag is on, populate a mapping *in each input* from hashes of all
-   forwards in that dict to their corresponding structures/unions/enums for
-   those forwards that have an s/u/e in scope in that input dict.  Call this the
-   "per-TU forward-unification mapping", cd_forward_unification.  This is the
-   only state stored in the input dicts.
-
- * If the final-link flag is on, replace the real-struct mapping with a
-   forward-elision mapping that maps from hashes of unconflicting forwards to
-   hashes of the struct/union/enum that should replace them (call this
-   cd_forward_elision). (Optimization opportunity: we don't need to recompute
-   all hashes, only all hashes potentially affected by the unification
-   above. But it's not clear how to exploit this without much more complex
-   dependency tracking.)
-
- * If the final link flag is not on, go through the cd_name_hashes
-   name->real-hash mapping for all CTF namespaces: any name with many hashes
-   associated with it which *are not the hashes of forwards* is ambiguous.  Mark
-   all but the most common hash as conflicting in the output.
+ * Go through the cd_name_hashes name->real-hash mapping for all CTF namespaces:
+   any name with many hashes associated with it which are not the hashes of
+   forwards is ambiguous.  Mark all the hashes except those of the forwards as
+   conflicting in the output, and note the hashes of the forwards in a new
+   cd_forwards_to_conflicting hash. Any name with one forward and one
+   non-forward associated with it is a forward to a concrete type: note the
+   mapping from forward to type in cd_forward_unification.
 
  * (There is a place here where the output machinery can choose to change some
    unconflicting types to conflicting: see below.)
 
- * Recursively traverse the output mapping: mark all types referencing a type
-   marked as conflicting as conflicting themselves. No type need be visited more
-   than once.  (This recursive traversal method is also used for final emission.)
+ * Recursively traverse the output mapping and mark all types referencing a type
+   marked as conflicting as conflicting themselves: there is no need to chase
+   the targets of forwards. No type need be visited more than once.  (This
+   recursive traversal method is also used for final emission.)
 
 Actual emission (not itself part of grouping) is now a matter of going through
 the output mapping and emitting each type in turn via the same recursive
 traversal method: we track the mapping from hash to output type ID to link
-things together.  If the final link flag is on, we use the forward-elision
-mapping in this recursion, so that forwards that unambiguously reference only
-one struct/union/enum are unified with it and the forward is elided.  If the
-final-link flag is off, no unification is done (because a unified set of types,
-though more convenient for users since they can often ignore forwards, will
-contain cycles, which this algorithm cannot handle).
+things together.  The CTF linker has a new 'final link' flag which is flipped on
+when the CTF output is not expected to be fed back into the deduplicator again,
+in which case cycles are permitted.  All unconflicting forwards that appear in
+cd_forwards_to_conflicting are always emitted with their root-visible flag on:
+if the final link flag is on, all forwards that appear in cd_forward_unification
+are emitted with the same non-root flag as their target: otherwise, such
+forwards are always emitted with their root-visible flag off. Remaining forwards
+are emitted with their root-visible flag on, since they have no targets and will
+be cited as forwards by other types.
 
-Note one wrinkle here: if you have two struct foo's with different definitions
-in the input set, they are *not* considered unifiable (since we removed them
-from the real-struct and thus the forward-elision mapping), so users will have
-to deal with forwards citing them in other TUs. This is a feature: the other TUs
-might be referencing either type, and we cannot tell which it might be.
-
-If a s/u/e does not appear in the forward-elision mapping (and this is a final
-link) we can still arrange to unify it with forwards in the same input dict by
-looking in the per-TU forward-unification mapping for every forward we emit (as
-with the global hash, if there are several and they have distinct hashes, do not
-unify).
+One downside here: if a forward has multiple conflicting targets, we cannot
+unify it with any of those targets, not not even in final links in TUs where one
+of those targets is in scope.  This is because the forward will likely appear in
+cd_forwards_to_conflicting, and thus be root-visible in the shared type dict:
+this dict is the parent of the TU-specific dict in which the specific forwards
+appear, and we cannot unify types with forwards that are in a different dict,
+even if it is a parent, without a significant format change.  (This case is
+probably so rare that doing any such thing is pointless.)
 
 Because the recursive traverser visits each type only once (by remembering
 visited hashes), each type is emitted only once (into a given dictionary).
