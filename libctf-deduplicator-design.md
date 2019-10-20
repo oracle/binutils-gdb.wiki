@@ -67,9 +67,9 @@ Here's how to group a set of dictionaries:
    any name with many hashes associated with it which are not the hashes of
    forwards is ambiguous.  Mark all the hashes except those of the forwards as
    conflicting in the output, and note the hashes of the forwards in a new
-   cd_forwards_to_conflicting hash.  Any name with one forward and one
-   non-forward associated with it is a forward to a concrete type: if the final
-   link flag is on, note the mapping from forward to type in
+   cd_forwards_to_conflicting hash.  Any name with at least one forward and
+   exactly one non-forward associated with it is a forward to a concrete type:
+   if the final link flag is on, note the mapping from forward to type in
    cd_forward_unification.
 
  * (There is a place here where the output machinery can choose to change some
@@ -80,16 +80,24 @@ Here's how to group a set of dictionaries:
    the targets of forwards. No type need be visited more than once.  (This
    recursive traversal method is also used for final emission.)
 
+   We visit all children of each type recursively, calling the callback after
+   each: nodes already visited are not traversed, but the callback *is* called
+   for those nodes (but not their children).  The return value of the callback
+   at each level is accumulated and passed to the callback at the next level up:
+   this can be used to discern if any already-conflicted or newly-marked-
+   conflicted children exist, and mark the current level as conflicted too.
+
 Actual emission (not itself part of grouping) is now a matter of going through
 the output mapping and emitting each type in turn via the same recursive
 traversal method: we track the mapping from hash to output type ID to link
 things together.  All unconflicting forwards that appear in
 cd_forwards_to_conflicting are always emitted with their root-visible flag on:
 if the final link flag is on, all forwards that appear in cd_forward_unification
-are emitted with the same non-root flag as their target: otherwise, such
-forwards are always emitted with their root-visible flag off. Remaining forwards
-are emitted with their root-visible flag on, since they have no targets and will
-be cited as forwards by other types.
+are emitted with the same root-visible flag as their target, to allow the
+addition of the target to replace the forward: otherwise, such forwards are
+always emitted with their root-visible flag off. Remaining forwards are emitted
+with their root-visible flag on, since they have no targets and will be cited as
+forwards by other types.
 
 One downside here: if a forward has multiple conflicting targets, we cannot
 unify it with any of those targets, not not even in final links in TUs where one
