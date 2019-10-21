@@ -72,8 +72,10 @@ Here's how to group a set of dictionaries:
    conflicting in the output, and note the hashes of the forwards in a new
    cd_forwards_to_conflicting hash.  Any name with at least one forward and
    exactly one non-forward associated with it is a forward to a concrete type:
-   if the final link flag is on, note the mapping from forward to type in
-   cd_forward_unification.
+   note the mapping from forward to type in cd_forward_unification.  (During
+   final links, we emit these as root-visible: otherwise, we always emit them as
+   non-root-visible, to prevent unification with their unambiguous target from
+   causing cycles before we are ready for them.)
 
  * (There is a place here where the output machinery can choose to change some
    unconflicting types to conflicting: see below.)
@@ -96,13 +98,13 @@ traversal method: we track the mapping from hash to output type ID to link
 things together.  All unconflicting forwards that appear in
 cd_forwards_to_conflicting are always emitted with their root-visible flag on:
 if the final link flag is on, all forwards that appear in cd_forward_unification
-are emitted with the same root-visible flag as their target, to allow the
-addition of the target to replace the forward: otherwise, such forwards are
-always emitted with their root-visible flag off. Remaining forwards are emitted
-with their root-visible flag on, since they have no targets and will be cited as
-forwards by other types.  Other types are emitted with the same root-visible
-flag as their originals (all of which necessarily have the same root-visibility,
-since this is hashed into the type hash).
+are emitted as root-visible, to allow addition of the target to replace the
+forward: otherwise, such forwards are always emitted with their root-visible
+flag off. Remaining forwards are emitted with their root-visible flag on, since
+they have no targets and will be cited as forwards by other types.  Other types
+are emitted with the same root-visible flag as their originals (all of which
+necessarily have the same root-visibility, since this is hashed into the type
+hash).
 
 One downside here: if a forward has multiple conflicting targets, we cannot
 unify it with any of those targets.  This is because the forward will likely
