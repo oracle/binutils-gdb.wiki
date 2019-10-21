@@ -100,18 +100,19 @@ are emitted with the same root-visible flag as their target, to allow the
 addition of the target to replace the forward: otherwise, such forwards are
 always emitted with their root-visible flag off. Remaining forwards are emitted
 with their root-visible flag on, since they have no targets and will be cited as
-forwards by other types.
+forwards by other types.  Other types are emitted with the same root-visible
+flag as their originals (all of which necessarily have the same root-visibility,
+since this is hashed into the type hash).
 
 One downside here: if a forward has multiple conflicting targets, we cannot
-unify it with any of those targets, not not even in final links in TUs where one
-of those targets is in scope.  This is because the forward will likely appear in
-cd_forwards_to_conflicting, and thus be root-visible in the shared type dict:
-this dict is the parent of the TU-specific dict in which the specific forwards
-appear, and we cannot unify types with forwards that are in a different dict,
-even if it is a parent, without a significant format change.  (This case is
-probably so rare that doing any such thing is pointless. A possible improvement
-might be that types rendered hidden because they were ambiguous in a many-to-one
-CU mapping -- i.e. types in kernel modules that contain multiple
+unify it with any of those targets.  This is because the forward will likely
+appear in cd_forwards_to_conflicting, and thus be root-visible in the shared
+type dict: this dict is the parent of the TU-specific dict in which the specific
+forwards appear, and we cannot unify types with forwards that are in a different
+dict, even if it is a parent, without a significant format change.  (This case
+is probably so rare that doing any such thing is pointless. A possible
+improvement might be that types rendered hidden because they were ambiguous in a
+many-to-one CU mapping -- i.e. types in kernel modules that contain multiple
 distinctly-defined structure definitions -- could be unified with their forwards
 and turned straight into cyclic definitions, but this is *extremely* rare and
 not worth optimizing for, at least not yet.)
