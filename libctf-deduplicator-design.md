@@ -35,7 +35,10 @@ Here's how to group a set of dictionaries:
  * Go through cd_name_hashes for all CTF namespaces in turn.  Any name with many
    FE hashes associated with it is necessarily ambiguous: mark all of them as
    conflicting.  We don't need the FE hashes any more after this: we can throw
-   them away, and all the mappings that relate to them.
+   them away, and all the mappings that relate to them.  (We identify
+   conflicting types by type ID initially, until the last stage of hashing is
+   complete and the hashes stabilize: then we transfer all the conflict markers
+   into hash form so that we can look them up without doing O(n) traversals.)
 
  * Generate real hash values for all types in the inputs, recursively traversing
    structures and unions' members etc, but still stopping at real forwards:
