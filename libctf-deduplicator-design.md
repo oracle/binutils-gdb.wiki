@@ -1,3 +1,7 @@
+# CTF spec
+
+<http://www.esperi.org.uk/~oranix/ctf/ctf-spec.pdf>
+
 # Grouping
 
 The fundamental operation of the deduplicator, applied multiple times in
@@ -133,7 +137,8 @@ mapping must have a single consistent root-visibility.)
 * If there is a CU mapping in force, determine the mapping from input dict to
   CU-mapped dict (i.e., from file in kernel module to child dict for one
   module).  Iff the mapping reduces the number of dicts, we need a first pass to
-  handle that.
+  handle that (and since CU mappings almost always reduce the number of dicts,
+  for now we simply assume that).
 
   For every CU-mapped (output) dict, open the corresponding input dicts and
   group them into the output.  Emit into the output accordingly, then close the
@@ -154,9 +159,14 @@ mapping must have a single consistent root-visibility.)
   we hook into the place mentioned above where we can transform some
   unconflicting types to conflicting, and look through the unconflicting types,
   changing any unconflicting types whose output mapping references only one
-  input dict into a conflicting type.  Following this, for all link modes,
-  conflicting types go into the per-CU dict, and unconflicting types go into the
-  shared dict.  There is no possibility of conflicts at this stage.
+  input dict into a conflicting type (except that if such a type is referenced
+  by a forward, and neither the type nor forward are otherwise conflicting, this
+  type is not conflicting either: the converse case, of a forward that appears
+  in only one TU but that references a struct/enum/union that is referenced in
+  many, could be covered as well but seems not worth the CPU time).  Following
+  this, for all link modes, conflicting types go into the per-CU dict, and
+  unconflicting types go into the shared dict.  There is no possibility of
+  conflicts at this stage.
 
   We walk through the output mapping once in the output dict, then once again
   for each potential conflicting dict (-> CU-mapped input). A type goes into
