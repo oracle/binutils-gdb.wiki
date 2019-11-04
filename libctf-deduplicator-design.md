@@ -46,17 +46,16 @@ Here's how to group a set of dictionaries:
 
  * Generate real hash values for all types in the inputs, recursively traversing
    structures and unions' members etc, but still stopping at real forwards:
-   repopulate cd_type_hashes from scratch.  (Check for, and break, cycles, but
-   emit a warning if you find one, and treat the cycle as if it ended in a
-   forward.  This will produce slightly worse output than otherwise but is
-   mostly there to prevent hangs on invalid inputs).  Replace the name->FE-hash
-   mapping with a name->real-hash mapping (in cd_name_hashes again).  Create an
-   extra such mapping that maps from all s/u/e names to a set of hashes of the
-   underlying structs/unions/enums (*ignoring* forwards): call this the
-   real-struct mapping, cd_real_structs. Flip through the real-struct mapping
-   after it's built and erase all entries that have more than one associated
-   hash (these entries are ambiguous and hence conflicting): transform the list
-   into a simple item for ease of access.
+   repopulate cd_type_hashes from scratch.  (Check for, and break, cycles,
+   treating the cycle as if it ended in a forward.  This unambiguously detects
+   self-referential structs.)  Replace the name->FE-hash mapping with a
+   name->real-hash mapping (in cd_name_hashes again).  Create an extra such
+   mapping that maps from all s/u/e names to a set of hashes of the underlying
+   structs/unions/enums (*ignoring* forwards): call this the real-struct
+   mapping, cd_real_structs. Flip through the real-struct mapping after it's
+   built and erase all entries that have more than one associated hash (these
+   entries are ambiguous and hence conflicting): transform the list into a
+   simple item for ease of access.
 
  * Recompute all real hash values, peeking through the cd_real_structs mapping
    to find the hashes of forwards (thus, replacing the hashes of such forwards,
@@ -80,6 +79,11 @@ Here's how to group a set of dictionaries:
    final links, we emit these as root-visible: otherwise, we always emit them as
    non-root-visible, to prevent unification with their unambiguous target from
    causing cycles before we are ready for them.)
+
+   As with the hashing code, the emission code needs a bit of special-casing
+   to detect cycles and emit the members of structures/unions only once we
+   have emitted all their constituent types, even if one of those types is
+   the structure/union type itself.)
 
  * (There is a place here where the output machinery can choose to change some
    unconflicting types to conflicting: see below.)
