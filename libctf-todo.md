@@ -63,6 +63,7 @@ Extend CTF_K_FUNCTION to include arg names (BTF has this, it seems useful)
 
 Introduce new ctf_ttype_t with new info word, which saves four bytes per suitable type:
 
+<pre>
                ------------------------------|
    ctt_tinfo:  | kind | isroot | vlen | tiny |
                ------------------------------|
@@ -77,6 +78,7 @@ typedef struct ctf_ttype
     uint16_t ctt_type;          /* Reference to another type.  */
   };
 } ctf_ttype_t;
+</pre>
 
 This is like ctf_stype_t except that one bit is taken from vlen in ctt_info to
 indicate that this type is encoded in a ttype. Only types with type kinds < 16,
@@ -91,34 +93,37 @@ optimization phase that shuffles type IDs so that frequently-referenced types
 end up at low IDs, and the types citing them can use ctf_ttype
 
 v4 structures and unions have a single word of variant data at the start, before the structure array:
+
+<pre>
                ---------------------------------
    str_info:   | short | shortstr | strtab_off |
                ---------------------------------
                31      30         29           0
+</pre>
 The 'short' bit indicates whether all types and offsets used by this structure's
 members fit within 2^16, when we can use this revised ctf_member_t instead of a
 ctf_lmember_t:
-
+<pre>
 typedef struct ctf_member
 {
   unsigned short ctm_type;      /* Reference to type of member.  */
   unsigned short ctm_offset;    /* Offset of this member in bits.  */
   uint32_t ctm_name;            /* Reference to name in string table.  */
 } ctf_member_t;
-
+</pre>
 This saves four bytes per suitable member.
 
 If the 'shortstr' bit is set, all structure member name strings lie within a
 2^16 offset of the strtab_off value, allowing us to use this even smaller member
 structure for all members:
-
+<pre>
 typedef struct ctf_smember
 {
   unsigned short ctm_type;      /* Reference to type of member.  */
   unsigned short ctm_offset;    /* Offset of this member in bits.  */
   unsigned short ctm_name;      /* Reference to name in string table.  */
 } ctf_smember_t;
-
+</pre>
 (This structure is not naturally aligned, so requires code changes to allow
 non-aligned type arrays. This is planned in any case, because we need it for
 ctf_ttype_t above.)
