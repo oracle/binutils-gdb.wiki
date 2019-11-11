@@ -1,0 +1,173 @@
+# Nick Alcock's TODO list for libctf and CTF file format
+
+(Utterly unofficial, off-top-of-head, not a promise etc)
+
+(needs reformatting, probably looks horrible right now since this is not really
+in markdown yet.)
+
+Listed in the order I plan to do them. Generally each is a blocker for the ones
+below, but not always (e.g. LZMA-compression is quite easy to add without doing
+any of the rest, as is Burrows-Wheelerizing things, and is probably a good thing
+for someone else to try).
+
+# Deduplicator improvements
+
+The deduplicator is still underway and is probably more complex than it needs to
+be. In particular, the FE-hashing concept is probably redundant now that we are
+rehashing everything and chasing through forwards: dropping it means that we
+only create conflicting types after all the hashes are stable, and that we can
+drop all the data structures that track the type IDs (rather than hash values)
+of conflicting types. This will probably speed up the deduplicator by 30% or so.
+
+(Easy to validate: make sure the set of types is unchanged before and
+afterwards.)
+
+# libctf intermediate representation
+
+The degree of reduplication in ctf-types.c and ctf-create.c has become
+intolerable: we have extra paths for small structs, big structs, *and* dynamic
+types now, so many code paths are replicated three times over: and if we added
+more variations in the ctf_type_t layout, as planned above, this would make
+things exponentially messier.
+
+So we can refactor things to avoid this reduplication, centralize all the
+file-format-specific stuff in one place, and permit nearly-arbitrary file format
+changes, upgrading and downgrading etc. We can do this by declaring that the
+largest form of the latest version of of ctf_type_t (i.e. ctf_type_t itself), as
+well as the latest versions of ctf_lmember_t etc, are an intermediate
+representation: rather than handling all the other forms on the fly in every
+function, we have a ctf_expand() that takes a ctf_file_t and all its vlen,
+translates it from whatever format it's in (v1, v3, v4 ctf_stype_t, whatever)
+into a v4 ctf_type_t and largest-format, and returns that in a new dynamically
+allocated lump allocated out of a pool for such things (so that any given type
+is allocated only once, saving time), and a ctf_shrink() that goes the other way
+in dynamic containers, returning an error code if you try to collapse something
+requiring v4 into a v3 file, etc: then everything that needs to work over CTF
+types can work over the latest file format version, and we can add complex new
+packing requirements and file format complexity without making having to change
+anything other than ctf_expand and ctf_shrink.
+
+## Drop CTF archives inside .ctf sections
+
+New scheme (still under design) allowing the linker to cease producing CTF
+archives inside ELF objects when conflicting types are present: instead, labels
+gain the new semantics of imposing namespaces over the types they contain, and
+each TU gets a labelled region of type space of its own. With a bit of trickery
+we can make this transparent to users (except that they don't need to
+ctf_import() the parent container any more, but that's OK, that is compatibly
+signalled by not giving the child ctf_file_t's a parent label.)
+
+## Type section compactness improvements
+
+Extend CTF_K_FUNCTION to include arg names (BTF has this, it seems useful)
+
+Introduce new ctf_ttype_t with new info word, which saves four bytes per suitable type:
+
+               ------------------------------|
+   ctt_tinfo:  | kind | isroot | vlen | tiny |
+               ------------------------------|
+               15   11    10    9     1      0
+typedef struct ctf_ttype
+{
+  uint32_t ctt_name;            /* Reference to name in string table.  */
+  uint16_t ctt_info;            /* Encoded kind, variant length (see below).  */
+  union
+  {
+    uint16_t ctt_size;          /* Size of entire type in bytes.  */
+    uint16_t ctt_type;          /* Reference to another type.  */
+  };
+} ctf_ttype_t;
+
+This is like ctf_stype_t except that one bit is taken from vlen in ctt_info to
+indicate that this type is encoded in a ttype. Only types with type kinds < 16,
+ctt_size/ctt_type that fit within 16 bits can use this representation. Because
+it does not overlap the ctf_stype_t, this requires considerable rejigging of
+libctf to essentially introduce an intermediate representation we can work on
+instead of working in the raw type array, but the savings are significant for
+most containers (since most frequently-referenced types have low values), and
+dropping alignment requirements allows further flexibility elsewhere. But saving
+most space with this requires new structure members: Add new pre-emission
+optimization phase that shuffles type IDs so that frequently-referenced types
+end up at low IDs, and the types citing them can use ctf_ttype
+
+v4 structures and unions have a single word of variant data at the start, before the structure array:
+               ---------------------------------
+   str_info:   | short | shortstr | strtab_off |
+               ---------------------------------
+               31      30         29           0
+The 'short' bit indicates whether all types and offsets used by this structure's
+members fit within 2^16, when we can use this revised ctf_member_t instead of a
+ctf_lmember_t:
+
+typedef struct ctf_member
+{
+  unsigned short ctm_type;      /* Reference to type of member.  */
+  unsigned short ctm_offset;    /* Offset of this member in bits.  */
+  uint32_t ctm_name;            /* Reference to name in string table.  */
+} ctf_member_t;
+
+This saves four bytes per suitable member.
+
+If the 'shortstr' bit is set, all structure member name strings lie within a
+2^16 offset of the strtab_off value, allowing us to use this even smaller member
+structure for all members:
+
+typedef struct ctf_smember
+{
+  unsigned short ctm_type;      /* Reference to type of member.  */
+  unsigned short ctm_offset;    /* Offset of this member in bits.  */
+  unsigned short ctm_name;      /* Reference to name in string table.  */
+} ctf_smember_t;
+
+(This structure is not naturally aligned, so requires code changes to allow
+non-aligned type arrays. This is planned in any case, because we need it for
+ctf_ttype_t above.)
+
+This will usually only be possible when all structure members appear within the
+intenal string table, but this is the common case anyway. Because the strtab is
+sorted, this will usually also only work if conventional C structure names with
+constant prefixes within a structure are present. (A non-format-changing
+enhancement to the strtab writer may attempt to keep strings that encode a
+single structure's members together to increase the chance that this
+optimization is possible, but it is possible this will hurt compression more
+than it gains in compactness. It can be done by grouping strings in the atoms
+table into 'generations', incrementing the generation counter every time a
+structure is started and more than 2^15 bytes of strings have been written out
+in this generation, and emitting strtab entries in N passes, one generation at a
+time.)
+
+Another possible enhancement rolled in from the strtab chunking code, which
+again may hurt compression and never be implemented: once we know the size of
+the internal and external string tables, we can shrink the offsets of all string
+references in the CTF format correspondingly: doing it on a bit-tight basis is
+ridiculous but we can certainly arrange to use 24-bit offsets if the strtabs do
+not exceed 2^23 bytes in size, and 16-bit offsets if the strtabs do not exceed
+2^15. This saves one byte per type, structure member, etc for nearly all CTF
+dictionaries (even without the structure member optimizations above), and two
+bytes per type for smaller ones.
+
+Another roll-in from the strtab chunking work: if we arrange to move the
+external strtab bit into the LSB rather than the MSB on little-endian hosts, we
+can determine whether a string is in the external strtab by inspecting the first
+byte of all string offsets. (The endian-swapping code can flip this easily). We
+can then track the sizes of the external and internal strtrabs independently and
+use different offset sizes depending on which table this is a reference to! We
+can also reduce the average size of most offsets by constructing a mapping from
+offset to index at open time (treating the strtabs as arrays) and storing
+indexes instead: as this costs time, we indicate it with a flag in the header
+(or rather two, one per strtab) and only do it if it will reduce the offset size
+for this dictionary.
+
+With all these optimizations simultaneously in force, structure members and
+generic type table entries drop to half their present size.
+
+# Overall improvements
+
+Introduce LZMA compression (easy, but what happens if the consumers do not have
+a binutils linked against liblzma? needs some thought. What happens with
+.gnu_debugdata, which is defined to be LZMA-compressed?)
+
+Try Burrows-Wheeler compression of everything (or of just the strtab) before
+compression. Given that Burrows-Wheeler helps almost any compressor (bzip2 was
+nothing but Burrows-Wheeler and RLE) it might help a lot (but the time cost
+might be too high).
