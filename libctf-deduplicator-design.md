@@ -33,8 +33,8 @@ Here's how to group a set of dictionaries:
    so we'll call it the "output mapping", cd_output_mapping.
 
    For all root-visible types with names, remember the mapping from name of type
-   in the appropriate CTF namespace -> list of FE-hash value, in
-   cd_name_hashes.
+   in the appropriate CTF namespace (struct, union, enum, other) -> list of
+   FE-hash value, in cd_name_hashes.
 
  * Go through cd_name_hashes for all CTF namespaces in turn.  Any name with many
    FE hashes associated with it is necessarily ambiguous: mark all of them as
@@ -46,24 +46,72 @@ Here's how to group a set of dictionaries:
 
  * Generate real hash values for all types in the inputs, recursively traversing
    structures and unions' members etc, but still stopping at real forwards:
-   repopulate cd_type_hashes from scratch.  (Check for, and break, cycles,
+   repopulate cd_type_hashes from scratch.  Check for, and break, cycles,
    treating the cycle as if it ended in a forward.  This unambiguously detects
-   self-referential structs.)  Replace the name->FE-hash mapping with a
-   name->real-hash mapping (in cd_name_hashes again).  Create an extra such
-   mapping that maps from all s/u/e names to a set of hashes of the underlying
-   structs/unions/enums (*ignoring* forwards): call this the real-struct
-   mapping, cd_real_structs. Flip through the real-struct mapping after it's
-   built and erase all entries that have more than one associated hash (these
-   entries are ambiguous and hence conflicting): transform the list into a
-   simple item for ease of access.
+   self-referential structs.
+
+   Replace the name->FE-hash mapping with a name->real-hash mapping (in
+   cd_name_hashes again).  Create an extra such mapping that maps from all s/u/e
+   names to a set of hashes of the underlying structs/unions/enums (*ignoring*
+   forwards): call this the real-struct mapping, cd_real_structs. Flip through
+   the real-struct mapping after it's built and erase all entries that have more
+   than one associated hash (these entries are ambiguous and hence conflicting):
+   transform the list into a simple item for ease of access.
+
+   TODO
+   However... this does point out a simplification I hadn't thought of: we
+   don't need to build up a mapping from name to set of hashes at all. We
+   only need to build up a mapping from name to hash, and then if we find
+   that a name is already present and maps to a different hash, we can
+   immediately consider it conflicting. (We'd have to replace it with...
+   *something*, rather than just erasing it, or the next usage to come
+   along would be considered unconflicting, but a sentinel value like NULL
+   or (void *) 1 or something would work just fine.)
+   TODO
+
+   Cyclic data structures present extra complexities here: we want all items in
+   a cycle to yield unchanging hash values no matter at what point we enter the
+   cycle, because different TUs may enter the same cycle at different
+   points. Detection of cyclic data structures, and isolation of the cycles, is
+   done by tracking the type IDs of all structs and unions that we are currently
+   recursing under, and removing them from the tracking as we unwind the
+   recursion up past them again: if we encounter one again as we work downwards,
+   we know this is a cycle.  To break the cycle, we convert the just-encountered
+   cyclic endpoint into a fake forward and avoid stashing away its hash value:
+   but this is only enough to prevent infloops, not enough to ensure that we are
+   hashing cycles with the same hash values every time we encounter them.  To do
+   that, we must determine some unique starting point that all hashing
+   operations that traverse this cycle can start from.  We already have one: the
+   names of structs and unions that participate in the cycle. All cycles must
+   have at least one and they must be unique within the TU (and thus, unique
+   within every TU that contains this particular cycle).  So we remember the
+   type ID of the cyclic-endpoint struct, and as we unwind we track the type ID
+   and name of the structure with the lowest-ASCII-sorting name that we have
+   found in the cycle so far. In the process, we will probably find and recurse
+   downwards through more structure members, etc. These do *not* necessarily
+   participate in the cycle: the downward recursion does not carry the cyclic
+   information with it -- but it might have some when it comes back up, since
+   you can easily have a structure that references itself via multiple
+   members. So whenever we traverse the members of a struct or union, check to
+   see if it is known to be in a cycle and keep around the lowest-sorting name
+   and its type ID, as before.  Intern the hash values of all hashes found in
+   this cycle in a *temporary* hash table, not in the main cd_type_hashes.
+
+   Once we unwind to the top of the cycle (the type ID of all structs and unions
+   still in the cycle is empty), we are ready to hash the cycle for
+   real. Discard the temporary hashtab we interned the cycles in, and restart
+   hashing starting from the type ID we recorded as the lowest-ASCII-sorting
+   name in this cycle. We need do nothing special now: the hashing is identical
+   to non-cyclic hashes.
 
  * Recompute all real hash values, peeking through the cd_real_structs mapping
    to find the hashes of forwards (thus, replacing the hashes of such forwards,
    where used, with the hashes of the structs they point to, as if they were
-   non-forwards).  Refill the output mapping with these hashes instead of the
-   FE-hashes it used to contain. Note that it *still contains* forwards: but
-   types that *reference* them use the hashes of the pointed-to structs
-   instead. Also repopulate the name->real-hash mapping.
+   non-forwards), dealing with cyclic data structures as above.  Refill the
+   output mapping with these hashes instead of the FE-hashes it used to
+   contain. Note that it *still contains* forwards: but types that *reference*
+   them use the hashes of the pointed-to structs instead. Also repopulate the
+   name->real-hash mapping.
 
  * The CTF linker has a new 'final link' flag which is flipped on when the CTF
    output is not expected to be fed back into the deduplicator again, in which
