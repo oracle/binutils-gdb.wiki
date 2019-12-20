@@ -5,22 +5,36 @@
 (needs reformatting, probably looks horrible right now since this is not really
 in markdown yet.)
 
-Listed in the order I plan to do them. Generally each is a blocker for the ones
-below, but not always (e.g. LZMA-compression is quite easy to add without doing
-any of the rest, as is Burrows-Wheelerizing things, and is probably a good thing
-for someone else to try).
+Roughly listed in the order I plan to do them. Generally each is a blocker for
+the ones below, but not always (e.g. LZMA-compression is quite easy to add
+without doing any of the rest, as is Burrows-Wheelerizing things, and is
+probably a good thing for someone else to try).
+
+(Backtrace section not documented at all yet, but it will happen.)
 
 # Deduplicator improvements
 
-The deduplicator is still underway and is probably more complex than it needs to
-be. In particular, the FE-hashing concept is probably redundant now that we are
-rehashing everything and chasing through forwards: dropping it means that we
-only create conflicting types after all the hashes are stable, and that we can
-drop all the data structures that track the type IDs (rather than hash values)
-of conflicting types. This will probably speed up the deduplicator by 30% or so.
+Make it work.
 
-(Easy to validate: make sure the set of types is unchanged before and
-afterwards.)
+Implement variable-section linking for the deduplicator (easy, using most of the
+code already present for the non-deduplicating linker).
+
+Implement support for 32-bit: this is the IDS_NEED_ALLOCATION case, which
+requires type IDs to be pointers into a hash of malloced (input num, ctf_id_t)
+pairs, where on 64-bit we can just pack both into a void * without allocation.
+
+In the further future, implement a GC pass so that unreferenced types and all
+types that depend on them are erased.
+
+# Missing features
+
+One major feature is missing: the linker, and libctf, have no support for
+writing out the function info or data object sections. libctf needs to learn to
+write them out, and the linker needs to learn to tie them to the set of
+deduplicated types as it already does for the contents of the variable
+section. I'm fairly sure I said I was going to optimize things somewhat here,
+but I can't remember how: Indu would know (or, when I get to this, I'll check my
+email and find out).
 
 # libctf intermediate representation
 
