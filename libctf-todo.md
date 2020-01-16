@@ -36,6 +36,14 @@ section. I'm fairly sure I said I was going to optimize things somewhat here,
 but I can't remember how: Indu would know (or, when I get to this, I'll check my
 email and find out).
 
+# Testsuite
+
+libctf needs one, but it can't really happen until the deduplicating linker is
+done. Probably, to start with, most of it will be an .exp that compiles groups
+of source files with -gt and links them, then objdumps and readelfs them and
+diffs the results with some canonical copy. In the longer term individual API
+functions need unit tests too.
+
 # libctf intermediate representation
 
 The degree of reduplication in ctf-types.c and ctf-create.c has become
