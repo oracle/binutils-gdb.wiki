@@ -2,37 +2,150 @@
 
 <http://www.esperi.org.uk/~oranix/ctf/ctf-spec.pdf>
 
+# IDs and parents
+
+Types in CTF are stored in dictionaries. CTF types are identified by IDs
+(ctf_id_t), which are unique within a dictionary but not outside
+it. Dictionaries can be in a one-level parent/child relationship, where the
+parent contributes types that can be used by types in the child (and indeed in
+many children).
+
+The parent is associated with the child after ctf_open(), via ctf_import():
+while in theory this relationship is dynamic because nothing stops you picking a
+different dictionary as parent every time you ctf_import, in practice it is
+fixed because types in the child will refer to types in the parent, and nothing
+will work well if those types change! The cth_parname in the CTF dictionary
+header identifies the parent associated with a given dictionary (if any), but
+it's up to the client calling ctf_open() to decide how to interpret this, where
+to get the parent from etc. Usually a single shared parent contributes types to
+many children.
+
+Output from GNU ld (and the ctf_link API) typically arranges to have parents and
+children in a single ctf_archive_t in the .ctf section (if there are no
+children, a raw ctf_file_t is used instead): the shared parent is in the archive
+member named ".ctf", while the children are associated with single input
+translation units and are stored in members named after the translation units
+from which they are derived.
+
+The ctf_id_t which identifies types appears in CTF dictionaries' types sections
+when types refer to other types: e.g. when a pointer wants to declare the type
+it points to.  Usually this is done via the ctf_type_t.ctt_type member.  Type
+IDss are converted into *indexes* by calling CTF_*_TYPE_TO_INDEX
+(CTF-version-specific: libctf abstracts over this).  In all existing file
+formats, you turn a type ID found in a child dictionary into an index by masking
+off the high bit: i.e. parent IDs start at 0, child IDs start at 0x80000000.
+This means that parent dictionaries need not know they are parents when they are
+constructed: you can associate a child with a parent long after the parent is
+built, if you want to. (But all known CTF deduplicators build both the parent
+and at least some children in one go).  The indexes are array indexes into the
+type section: each entry is variable-length and a mapping from index to offset
+is constructed at ctf_open() time (via ctf_file_t.ctf_txlate).
+
+What are child dictionaries used for? Most links (including all done by GNU ld)
+are in link mode CTF_LINK_SHARE_UNCONFLICTED. This mode shares all types it
+possibly can: even if a type appears in only one translatoin unit, it is shared
+if nothing stops it from being shared, on the grounds that this is most useful
+to debugger users. Types are shared by being moved into the parent dictionary:
+any lookup from the scope of the parent or any child will find it there.
+
+But not all types are shareable like that. Imagine this case:
+
+a.c:
+  int wombat;
+  struct foo
+  {
+    int bar;
+  }
+  struct quux
+  {
+    struct foo *bar;
+  };
+  struct bar;
+
+b.c:
+  long wombat;
+  struct foo
+  {
+    int baz;
+  };
+  struct quux
+  {
+    struct foo *bar;
+  };
+  struct bar
+  {
+    int baz;
+  };
+
+In the case above, 'struct bar' is shareable, because there is only one
+unambiguous definition of 'struct bar' (if there were other identical
+definitions, they would be considered "the same" as well): a definition is
+unambiguous if it is a named type that is identical across TUs and all types it
+directly or indirectly relates to are also identical (right now we determine
+this via SHA-1 hashing).
+
+But 'struct foo' is not shareable, because the two structs foo have members with
+different names: and neither is the variable 'wombat', because it's int in one
+container and long in the other. You cannot add both of these to one dictionary,
+so wombat and foo are considered *conflicting*, and will not usually be placed
+in a shared parent dict.  This is done in step 2 below (which identifies 'struct
+bar' as unconflicting for the purpose of chasing forwards across translation
+units) and step 6 (which identifies struct foo and wombat as conflicting).
+
+Further, because parents are associated with many children, types in the parent
+dictionary cannot cite types in any child: from our perspective, this means that
+unconflicting types cannot cite conflicting types.  So in the example above we
+must consider 'struct quux' conflicting because it refers to the conflicting
+type 'struct foo'.  This is done in step 8 below.
+
+The deduplicator makes extensive use of hash values stored in an atoms table
+(derived from the hash of a type and all types it recursively references) to
+tell whether types are identical, and global type IDs (a squashing of an offset
+in an array of inputs and a ctf_id_t) to compactly look up types in CTF input
+dicts.  Global type IDs are 64 bits (32 bits for a ctf_id_t and a bunch more
+bits for an offset into an array of input dictionaries).  So we can encode them
+in a pointer on 64-bit systems: on 32-bit, we stuff them in a hash table and
+pass around a pointer to the hash value.  As elsewhere in CTF, we have an
+extended form of name called a "decorated name" which puts "s ", "u " or "e " on
+the front of names, to distinguish names in different C namespaces without
+having to carry around more than a simple string.
+
 # Very simple overview
 
 The deduplication process looks like this. (For now we ignore when precisely CTF
 dictionaries are opened and closed: this will change to save memory but won't
 change the algorithm.)
 
-* First, find structures/unions whose definitions are unambiguous across all
-  input TUs.
+1) First, find structures/unions whose definitions are unambiguous across all
+  input TUs, by recursive hashing. Hash every type in every input dictionary and
+  store them in cd_type_hashes.
 
   ctf_dedup_hash_type / ctf_dedup_rhash_type / ctf_dedup_populate_all_structs):
   Work over each input dict in turn and hash all the types into cd_type_hashes
-  (type hash value -> input type IDs): remember the names of every tagged
-  struct/union/enum cd_all_structs.  ctf_group then works out
-  cd_unconflicting_struct_ids from this (a set of input type IDs).
+  (input global type IDs -> type hash value).
 
   This identifies cycles within single TUs, and rehashes them from a fixed point
   (that structure/union tag within the cycle with the alphanumerically earliest
   name), but if a cycle spans TUs, it will not be detected.
 
-* Then rehash everything, using the cd_unconflicting_struct_ids to chase
+2) Remember the names of every tagged struct/union/enum in cd_all_structs.
+  ctf_group then works out cd_unconflicting_struct_ids from this (a set of input
+  global type IDs).  (See above for an example.)
+
+3) Then rehash everything, using the cd_unconflicting_struct_ids to chase
   forwards to unambiguous structs/unions across TUs, identifying cycles that
   cross TUs and rehashing them from a fixed point as well.
 
   (ctf_dedup_hash_type / ctf_dedup_rhash_type / ctf_dedup_populate_name_hashes)
 
-  Hashes all the types into cd_type_hashes (as above), and also remembers a
+4) Hashes all the types into cd_type_hashes (as above), and also remembers a
   mapping from type hash value to a set of input IDs for each type
-  (cd_output_mapping) and a mapping from (namespaced) C identifier to a count of
-  distinct types observed with that name (cd_name_hashes).
+  (cd_output_mapping)
 
-* ctf_dedup_detect_name_ambiguity: Go through the cd_name_hashes and mark
+5) Create a mapping from (namespaced) C identifier to a count of
+  distinct types observed with that name (cd_name_counts).
+
+6) ctf_dedup_detect_name_ambiguity: Go through the cd_name_counts and mark
   conflicting things.  For structures/unions/enums (forwardable types not in
   the main C namespace), any case in which we have multiple non-forward hash
   values with that name is considered ambiguous, and all structures are
@@ -51,33 +164,34 @@ change the algorithm.)
 Now we have the deduplicated hash values in shape and we can repeatedly walk
 over the output mapping and start to do things with it.  This is done via
 ctf_dedup_walk_output_mapping / ctf_dedup_rwalk_output_mapping.  This walks the
-type graph by assuming all type IDs corresponding to a given hash value to be
-equivalent, picking one, and walking it, recursively reinvoking itself.  We do
-crude cycle detection.  Callers can avoid traversing structures to avoid getting
-into impossibly deep recursion.  We call a callback in postorder: each callback
-can return an integer, all of which are summed and passed to the next callback
-up the tree.
+type graph by assuming all global type IDs corresponding to a given hash value
+to be equivalent, picking one, and walking it, recursively reinvoking itself.
+We do crude cycle detection.  Callers can avoid traversing structures to avoid
+getting into impossibly deep recursion.  We call a callback in postorder: each
+callback can return an integer, all of which are summed and passed to the next
+callback up the tree.
 
-* ctf_dedup_conflictify_unshared: used in CTF_LINK_SHARE_DUPLICATED links only
+7) ctf_dedup_conflictify_unshared: used in CTF_LINK_SHARE_DUPLICATED links only
   (i.e. the kernel link), mark all types that appear in only one dict as
   conflicting.
 
-* ctf_dedup_mark_conflicted_children: walk the types in the output mapping via
-  ctf_dedup_walk_output_mapping and mark types as conflicting if any of the types
-  they cite are conflicting.  (The accumulator mentioned above is used here to
-  figure out if any cited types are conflicting.)
+8) ctf_dedup_mark_conflicted_children: walk the types in the output mapping via
+  ctf_dedup_walk_output_mapping and mark types as conflicting if any of the
+  types they cite are conflicting.  (The accumulator mentioned above is used
+  here to figure out if any cited types are conflicting). Cycles are demoted to
+  conflictedness as a whole.
 
-* ctf_dedup_emit_type: Actually do the emission, creating CTF dicts as
+9) ctf_dedup_emit_type: Actually do the emission, creating CTF dicts as
   needed. Unconflicted types get emitted once, into the parent: conflicted types
   get emitted repatedly, once per entry in the output mapping. (These types are
   necessarily actually identical, or they wouldn't have identical hash values --
   but something, probably a child marking via
   ctf_dedup_mark_conflicted_children, has considered them conflicting
-  regardless).  We track the IDs of emitted types in cd_emission_hashes, so that
-  we can map from input type IDs to output type IDs when emitting types that
-  cite other types, using ctf_dedup_id_to_target().  To keep pointless recursion
-  down, we do not emit structure members at this stage, but just record that
-  they should be emitted in cd_emission_struct_members.
+  regardless).  We track the global IDs of emitted types in cd_emission_hashes,
+  so that we can map from input global IDs to output global IDs when emitting
+  types that cite other types, using ctf_dedup_id_to_target().  To keep
+  pointless recursion down, we do not emit structure members at this stage, but
+  just record that they should be emitted in cd_emission_struct_members.
 
   This is *the* major crash locus: we assert that any type cited is a type that
   necessarily exists in the emitted output already (because we must have
@@ -92,9 +206,9 @@ up the tree.
   ctf_dedup_rwalk_output_mapping, we sometimes find that the type we are trying
   to traverse to was never properly hashed.)
 
-* ctf_dedup_emit_struct_members: Work over all the struct members and emit them.
+10) ctf_dedup_emit_struct_members: Work over all the struct members and emit them.
 
-* ctf_dedup_populate_type_mappings: translate beween the source->target mappings
+11) ctf_dedup_populate_type_mappings: translate beween the source->target mappings
   used by the deduplicator (in cd_emission_hashes in each output) and the
   source->target mappings used by the ctf-link machinery.  Will probably go away
   eventually, because there's no call to have two incompatible representations
@@ -116,14 +230,6 @@ unambiguous definition across the input set: all the types they reference are
 also unambiguously defined.  It also makes it possible for the output phase to
 elide forwards into their corresponding structures/unions/enums where doing so
 is unambiguous.
-
-We use hash values stored in an atoms table (derived from the hash of a type and
-all types it recursively references) to tell whether types are identical, and
-type IDs (a squashing of an offset in an array of inputs and a ctf_id_t) to
-compactly look up types in CTF input dicts.  As elsewhere in CTF, we have an
-extended form of name called a "decorated name" which puts "s ", "u " or "e " on
-the front of names, to distinguish names in different C namespaces without
-having to carry around more than a simple string.
 
 Here's how to group a set of dictionaries:
 
