@@ -244,11 +244,11 @@ Here's how to group a set of dictionaries:
    a cycle to yield unchanging hash values no matter at what point we enter the
    cycle, because different TUs may enter the same cycle at different
    points. Detection of cyclic data structures, and isolation of the cycles, is
-   done by tracking the type IDs of all structs and unions that we are currently
-   recursing under, and removing them from the tracking as we unwind the
-   recursion up past them again: if we encounter one we have already seen as we
-   work downwards, we know this is a cycle.  To break the cycle, we pretend the
-   just-encountered bottom-of-cycle is a forward and avoid stashing away its
+   done by tracking the global type IDs of all structs and unions that we are
+   currently recursing under, and removing them from the tracking as we unwind
+   the recursion up past them again: if we encounter one we have already seen as
+   we work downwards, we know this is a cycle.  To break the cycle, we pretend
+   the just-encountered bottom-of-cycle is a forward and avoid stashing away its
    hash value in cd_type_hashes: but this is only enough to prevent infloops,
    not enough to ensure that we are hashing cycles with the same hash values
    every time we encounter them.  To do that, we must determine some unique
@@ -258,19 +258,20 @@ Here's how to group a set of dictionaries:
    in the cycle. All cycles must have at least one and they must be unique
    within the TU (and thus, unique within every TU that contains this particular
    cycle, even if we cross TUs to unify forwards with their referents, as a
-   later hashing stage does: see below).  So we remember the type ID of the
-   bottom-of-cycle struct, and as we unwind we track the type ID and name of the
-   structure with the lowest-ASCII-sorting name that we have found in the cycle
-   so far. In the process, we will probably find and recurse downwards through
-   more structure members, etc. These do *not* necessarily participate in the
-   cycle: the downward recursion does not carry the cyclic information with it
-   -- but it might have some when it comes back up, since you can easily have a
-   structure that references itself via multiple members. So whenever we
-   traverse the members of a struct or union, check to see if it is known to be
-   in a cycle and keep around the lowest-sorting name and its type ID, as
-   before.  Intern the hash values of all hashes found in this cycle in a
-   *temporary* hash table, not in the main cd_type_hashes. (This is a pure
-   optimization: we could discard it at any point and nothing would change.)
+   later hashing stage does: see below).  So we remember the global type ID of
+   the bottom-of-cycle struct, and as we unwind we track the global type ID and
+   name of the structure with the lowest-ASCII-sorting name that we have found
+   in the cycle so far. In the process, we will probably find and recurse
+   downwards through more structure members, etc. These do *not* necessarily
+   participate in the cycle: the downward recursion does not carry the cyclic
+   information with it -- but it might have some when it comes back up, since
+   you can easily have a structure that references itself via multiple
+   members. So whenever we traverse the members of a struct or union, check to
+   see if it is known to be in a cycle and keep around the lowest-sorting name
+   and its global type ID, as before.  Intern the hash values of all hashes
+   found in this cycle in a *temporary* hash table, not in the main
+   cd_type_hashes. (This is a pure optimization: we could discard it at any
+   point and nothing would change.)
 
    We can detect the top of the cycle by checking as we unwind to see if the
    entry we are currently processing was participating in the cycle and whether
@@ -279,26 +280,26 @@ Here's how to group a set of dictionaries:
    cycle (though there might be other live cycles further up that this is a
    non-cyclic branch of). Once we unwind to the top of any cycle, we are ready
    to hash the cycle for real. Discard the temporary hashtab we interned the
-   cycles in, and restart hashing starting from the type ID we recorded as the
-   lowest-ASCII-sorting name in this cycle. We need do nothing special now: the
-   hashing is identical to non-cyclic hashes. However, at this stage we do
-   record the members of this cycle in a pair of mappings from/to
+   cycles in, and restart hashing starting from the global type ID we recorded
+   as the lowest-ASCII-sorting name in this cycle. We need do nothing special
+   now: the hashing is identical to non-cyclic hashes. However, at this stage we
+   do record the members of this cycle in a pair of mappings from/to
    arbitrarily-assigned cycle ID<->type hash value: we use this later on to
    ensure that if any member of a given cycle is marked conflicted, all are.
 
    Populate, in cd_all_structs, a mapping from the name of each
-   struct/union/enum to a mapping from type hash to type ID: if we have already
-   seen a given hash with a given name, don't populate it again.  You can use
-   this to tell whether a given name has multiple type definitions associated
-   with it, and for a given type definition, where a type with that hash is in
-   some input TU. (All types with that hash, in whatever TU, are identical, so
-   we'll only ever need to know about one.)
+   struct/union/enum to a mapping from type hash to global type ID: if we have
+   already seen a given hash with a given name, don't populate it again.  You
+   can use this to tell whether a given name has multiple type definitions
+   associated with it, and for a given type definition, where a type with that
+   hash is in some input TU. (All types with that hash, in whatever TU, are
+   identical, so we'll only ever need to know about one.)
 
  * Flip through cd_all_structs after it's built and populate a simpler mapping
-   from name to type ID that contains only those entries in cd_all_structs that
-   have exactly one hash value associated with them: this is the *unconflicting*
-   structs set, cd_unconflicting_struct_ids.  We know that a forward to item in
-   this set can be chased unambiguously.
+   from name to global type ID that contains only those entries in
+   cd_all_structs that have exactly one hash value associated with them: this is
+   the *unconflicting* structs set, cd_unconflicting_struct_ids.  We know that a
+   forward to item in this set can be chased unambiguously.
 
    TODO: In theory we don't need to build up a mapping from name to set of hash
    values at all. We only need to build up a mapping from name to hash, and then
@@ -315,19 +316,20 @@ Here's how to group a set of dictionaries:
    hashing operation, but the cycle detector should still work even in this
    case, though the cycles it detects might sweep across several TUs before they
    terminate.  Fill out the "output mapping", cd_output_mapping, which maps from
-   hash values to a set of type IDs in the output: this mapping corresponds 1:1
-   with real types in the output, with types marked conflicting yielding one
-   type per input type ID in per-TU dicts and types marked unconflicting
-   yielding one type covering the whole hash value in the shared dict.
+   hash values to a set of global type IDs in the inputs: this mapping
+   corresponds 1:1 with real types in the output, with types marked conflicting
+   yielding one type per input type ID in per-TU dicts and types marked
+   unconflicting yielding one type covering the whole hash value in the shared
+   dict.
 
    The only forwards present in this mapping are forwards to
    structures/unions/enums with multiple definitions in different TUs, and
    truly opaque forwards with no target in sight at all.
 
-   For each type that has a name, fill out, in cd_name_hashes, a mapping from
+   For each type that has a name, fill out, in cd_name_counts, a mapping from
    the type's hash value to a count of the number of types the value appeared.
 
- * Go through the cd_name_hashes mapping for all CTF namespaces: any name
+ * Go through the cd_name_counts mapping for all CTF namespaces: any name
    corresponding to a forwardable type with many hashes associated with it which
    are not the hashes of forwards is ambiguous.  Mark all the hashes with that
    name except those of the forwards as conflicting in the output (which may
@@ -363,9 +365,9 @@ Here's how to group a set of dictionaries:
 
 Actual emission (not itself part of grouping) is now a matter of going through
 the output mapping and emitting each type in turn via the same recursive
-traversal method: we track the mapping from hash to output type ID to link
+traversal method: we track the mapping from hash to output ctf_id_t to link
 things together: if a type (== hash value) is marked conflicting, we recursively
-emit every type ID corresponding to that type in turn, otherwise we pick one at
+emit every ctf_id_t corresponding to that type in turn, otherwise we pick one at
 random (since they should all be equivalent) and emit only it.  Because the
 recursive traverser visits each type only once (by remembering visited hashes),
 each type is emitted only once (into a given dictionary).  Precisely how this is
