@@ -117,49 +117,49 @@ dictionaries are opened and closed: this will change to save memory but won't
 change the algorithm.)
 
 1) First, find structures/unions whose definitions are unambiguous across all
-  input TUs, by recursive hashing. Hash every type in every input dictionary and
-  store them in cd_type_hashes.
+   input TUs, by recursive hashing. Hash every type in every input dictionary and
+   store them in cd_type_hashes.
 
-  ctf_dedup_hash_type / ctf_dedup_rhash_type / ctf_dedup_populate_all_structs):
-  Work over each input dict in turn and hash all the types into cd_type_hashes
-  (input global type IDs -> type hash value).
+   ctf_dedup_hash_type / ctf_dedup_rhash_type / ctf_dedup_populate_all_structs):
+   Work over each input dict in turn and hash all the types into cd_type_hashes
+   (input global type IDs -> type hash value).
 
-  This identifies cycles within single TUs, and rehashes them from a fixed point
-  (that structure/union tag within the cycle with the alphanumerically earliest
-  name), but if a cycle spans TUs, it will not be detected.
+   This identifies cycles within single TUs, and rehashes them from a fixed point
+   (that structure/union tag within the cycle with the alphanumerically earliest
+   name), but if a cycle spans TUs, it will not be detected.
 
 2) Remember the names of every tagged struct/union/enum in cd_all_structs.
-  ctf_group then works out cd_unconflicting_struct_ids from this (a set of input
-  global type IDs).  (See above for an example.)
+   ctf_group then works out cd_unconflicting_struct_ids from this (a set of input
+   global type IDs).  (See above for an example.)
 
 3) Then rehash everything, using the cd_unconflicting_struct_ids to chase
-  forwards to unambiguous structs/unions across TUs, identifying cycles that
-  cross TUs and rehashing them from a fixed point as well.
+   forwards to unambiguous structs/unions across TUs, identifying cycles that
+   cross TUs and rehashing them from a fixed point as well.
 
-  (ctf_dedup_hash_type / ctf_dedup_rhash_type / ctf_dedup_populate_name_hashes)
+   (ctf_dedup_hash_type / ctf_dedup_rhash_type / ctf_dedup_populate_name_hashes)
 
 4) Hashes all the types into cd_type_hashes (as above), and also remembers a
-  mapping from type hash value to a set of input IDs for each type
-  (cd_output_mapping)
+   mapping from type hash value to a set of input IDs for each type
+   (cd_output_mapping)
 
 5) Create a mapping from (namespaced) C identifier to a count of
-  distinct types observed with that name (cd_name_counts).
+   distinct types observed with that name (cd_name_counts).
 
 6) ctf_dedup_detect_name_ambiguity: Go through the cd_name_counts and mark
-  conflicting things.  For structures/unions/enums (forwardable types not in
-  the main C namespace), any case in which we have multiple non-forward hash
-  values with that name is considered ambiguous, and all structures are
-  considered conflicting: for non-forwardable types we can do a bit better, and
-  declare that the most common such type is not conflicting (and can be shared)
-  while all the others cannot be.  We can't do that for forwards because we
-  don't want to unify a forward to a conflicting type with any structures
-  (since many structures with the same name might be the one meant): but if we
-  promoted any of those structs into the shared dict, libctf would
-  automatically unify it with the forward in the shared dict and oops now the
-  user can't tell it's ambiguous any more.
+   conflicting things.  For structures/unions/enums (forwardable types not in
+   the main C namespace), any case in which we have multiple non-forward hash
+   values with that name is considered ambiguous, and all structures are
+   considered conflicting: for non-forwardable types we can do a bit better, and
+   declare that the most common such type is not conflicting (and can be shared)
+   while all the others cannot be.  We can't do that for forwards because we
+   don't want to unify a forward to a conflicting type with any structures
+   (since many structures with the same name might be the one meant): but if we
+   promoted any of those structs into the shared dict, libctf would
+   automatically unify it with the forward in the shared dict and oops now the
+   user can't tell it's ambiguous any more.
 
-  Conflicts are marked using ctf_dedup_mark_conflicting_hash to shove the
-  hashes of the conflicting types into cd_conflicting_types.
+   Conflicts are marked using ctf_dedup_mark_conflicting_hash to shove the
+   hashes of the conflicting types into cd_conflicting_types.
 
 Now we have the deduplicated hash values in shape and we can repeatedly walk
 over the output mapping and start to do things with it.  This is done via
@@ -172,47 +172,47 @@ callback can return an integer, all of which are summed and passed to the next
 callback up the tree.
 
 7) ctf_dedup_conflictify_unshared: used in CTF_LINK_SHARE_DUPLICATED links only
-  (i.e. the kernel link), mark all types that appear in only one dict as
-  conflicting.
+   (i.e. the kernel link), mark all types that appear in only one dict as
+   conflicting.
 
 8) ctf_dedup_mark_conflicted_children: walk the types in the output mapping via
-  ctf_dedup_walk_output_mapping and mark types as conflicting if any of the
-  types they cite are conflicting.  (The accumulator mentioned above is used
-  here to figure out if any cited types are conflicting). Cycles are demoted to
-  conflictedness as a whole.
+   ctf_dedup_walk_output_mapping and mark types as conflicting if any of the
+   types they cite are conflicting.  (The accumulator mentioned above is used
+   here to figure out if any cited types are conflicting). Cycles are demoted to
+   conflictedness as a whole.
 
 9) ctf_dedup_emit_type: Actually do the emission, creating CTF dicts as
-  needed. Unconflicted types get emitted once, into the parent: conflicted types
-  get emitted repatedly, once per entry in the output mapping. (These types are
-  necessarily actually identical, or they wouldn't have identical hash values --
-  but something, probably a child marking via
-  ctf_dedup_mark_conflicted_children, has considered them conflicting
-  regardless).  We track the global IDs of emitted types in cd_emission_hashes,
-  so that we can map from input global IDs to output global IDs when emitting
-  types that cite other types, using ctf_dedup_id_to_target().  To keep
-  pointless recursion down, we do not emit structure members at this stage, but
-  just record that they should be emitted in cd_emission_struct_members.
+   needed. Unconflicted types get emitted once, into the parent: conflicted types
+   get emitted repatedly, once per entry in the output mapping. (These types are
+   necessarily actually identical, or they wouldn't have identical hash values --
+   but something, probably a child marking via
+   ctf_dedup_mark_conflicted_children, has considered them conflicting
+   regardless).  We track the global IDs of emitted types in cd_emission_hashes,
+   so that we can map from input global IDs to output global IDs when emitting
+   types that cite other types, using ctf_dedup_id_to_target().  To keep
+   pointless recursion down, we do not emit structure members at this stage, but
+   just record that they should be emitted in cd_emission_struct_members.
 
-  This is *the* major crash locus: we assert that any type cited is a type that
-  necessarily exists in the emitted output already (because we must have
-  traversed to it and emitted it already).  Sometimes this hasn't happened: so
-  far it's been because the type was unimplemented or because we were failing to
-  emit the type N types for conflicted types, but I suspect we also have bugs in
-  which cycles with other cycles nested underneath them are somehow failing to
-  record some of those types in the output mapping during hashing, and thus we
-  end up with a type citing a type that we have no record of.
+   This is *the* major crash locus: we assert that any type cited is a type that
+   necessarily exists in the emitted output already (because we must have
+   traversed to it and emitted it already).  Sometimes this hasn't happened: so
+   far it's been because the type was unimplemented or because we were failing to
+   emit the type N types for conflicted types, but I suspect we also have bugs in
+   which cycles with other cycles nested underneath them are somehow failing to
+   record some of those types in the output mapping during hashing, and thus we
+   end up with a type citing a type that we have no record of.
 
-  (The other major crash locus is very similar: in CTF_TYPE_WALK in
-  ctf_dedup_rwalk_output_mapping, we sometimes find that the type we are trying
-  to traverse to was never properly hashed.)
+   (The other major crash locus is very similar: in CTF_TYPE_WALK in
+   ctf_dedup_rwalk_output_mapping, we sometimes find that the type we are trying
+   to traverse to was never properly hashed.)
 
 10) ctf_dedup_emit_struct_members: Work over all the struct members and emit them.
 
 11) ctf_dedup_populate_type_mappings: translate beween the source->target mappings
-  used by the deduplicator (in cd_emission_hashes in each output) and the
-  source->target mappings used by the ctf-link machinery.  Will probably go away
-  eventually, because there's no call to have two incompatible representations
-  of this sort of stuff in libctf.
+    used by the deduplicator (in cd_emission_hashes in each output) and the
+    source->target mappings used by the ctf-link machinery.  Will probably go away
+    eventually, because there's no call to have two incompatible representations
+    of this sort of stuff in libctf.
 
 Finally, we shuffle all the output CTF dicts into an array (like the inputs) and
 return them.
