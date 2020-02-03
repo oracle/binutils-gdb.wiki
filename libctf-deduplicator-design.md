@@ -33,7 +33,9 @@ it points to.  Usually this is done via the ctf_type_t.ctt_type member.  Type
 IDss are converted into *indexes* by calling CTF_*_TYPE_TO_INDEX
 (CTF-version-specific: libctf abstracts over this).  In all existing file
 formats, you turn a type ID found in a child dictionary into an index by masking
-off the high bit: i.e. parent IDs start at 0, child IDs start at 0x80000000.
+off the high bit: i.e. parent IDs start at 0, child IDs start at 0x80000000,
+partitioning the space into two equal halves.
+
 This means that parent dictionaries need not know they are parents when they are
 constructed: you can associate a child with a parent long after the parent is
 built, if you want to. (But all known CTF deduplicators build both the parent
