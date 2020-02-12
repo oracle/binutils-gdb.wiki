@@ -30,7 +30,7 @@ from which they are derived.
 The ctf_id_t which identifies types appears in CTF dictionaries' types sections
 when types refer to other types: e.g. when a pointer wants to declare the type
 it points to.  Usually this is done via the ctf_type_t.ctt_type member.  Type
-IDss are converted into *indexes* by calling CTF_*_TYPE_TO_INDEX
+IDs are converted into *indexes* by calling CTF_*_TYPE_TO_INDEX
 (CTF-version-specific: libctf abstracts over this).  In all existing file
 formats, you turn a type ID found in a child dictionary into an index by masking
 off the high bit: i.e. parent IDs start at 0, child IDs start at 0x80000000,
@@ -569,7 +569,7 @@ Here's how to group a set of dictionaries:
  * Compute a first hash of each type in the inputs.  This is computed by
    recursively hashing this type and all types it recursively references:
    forwards that have a suitable referent in scope in this TU are elided and
-   their refernt is hashed instead. We remember this hash in cd_type_hashes in
+   their referent is hashed instead. We remember this hash in cd_type_hashes in
    the output (at this stage, as a pure optimization to speed up hashing of
    other things that cite the same type: it is not otherwise used).  We detect cycles 
 
