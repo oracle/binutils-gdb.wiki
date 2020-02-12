@@ -219,6 +219,337 @@ callback up the tree.
 Finally, we shuffle all the output CTF dicts into an array (like the inputs) and
 return them.
 
+# Hashing and cycle detection
+
+The deduplicator relies on recursively hashing types to detect duplication --
+but this is quite a difficult job in many real codebases, since the hashing is
+necessarily done on a per-input-TU basis before we know which types those TUs
+have in common. For instance,
+
+TU a.c:
+```
+struct B;
+struct A
+  {
+    struct B foo;
+  };
+```
+TU b.c:
+```
+struct C;
+struct B
+  {
+    struct C bar;
+  };
+struct A
+  {
+    struct B foo;
+  };
+```
+TU c.c:
+```
+struct C
+  {
+      int womble;
+  };
+```
+
+In the above, all three structures should be deduplicated, and the forwards
+eliminated -- but if we just hash recursively within each TU, each TU's set of
+structures will appear completely different and none will be deduplicated. To
+resolve this very common case, we have to chase forwards across TUs, while
+simultaneously detecting cycles (what if struct C refers to struct A again?) and
+also ambiguities (what if two TUs have different structs C? Now they can't be
+deduplicated, and maybe it would be better to deduplicate A and B and leave the
+forward as a forward).
+
+(This case is *much* more common than it appears: all it takes is for most of
+those structures to be in a common header and some of them to refer to
+TU-private forwards visible in only one TU, and suddenly the whole struct would
+be duplicated if you weren't chasing forwards across TUs.)
+
+To fix this, we have a mixed hashing and cycle-detection algorithm, with some
+caching mixed in to avoid having to retraverse things more often than
+necessary. This is *not working yet* and needs more debugging.
+
+The algorithm, without cycle-detection, is very simple (though without
+cycle-detection it would get stuck in an infinite loop immediately).  There are
+gaps in the numbering below where we slot in the cycle-detector later.
+
+ 1. Traverse each type in each TU.  Consider the unimplemented type to have the
+    all-zero hash and return it immediately.
+
+ 3. See if we have seen a type with this ID before: if we have, just return its
+    hash from out of cd_type_hashes (but see below for complexities around
+    "replaced types" and chased forwards).
+
+ 5. Each such type gets a hash value determined by combining the hash values of
+    the type's name, kind, isroot flag, and per-kind state: references to other
+    types are determined by chasing to and hashing the other type. Only
+    user-visible components of a type are part of the hash value: things like
+    the type's vlen do not contribute to the hash valu (but the things stored in
+    the vlen's variable-length data will usually appear and will contribute).
+    It's as you'd expect: structures and unions get each member hashed in turn,
+    and the members' names; enums get all their names and enumeration values
+    hashed; arrays get the size and index type etc hashed; functions get the
+    types of all the args and return type hashed, etc.  Pointers to types hash
+    in the *hash of the type pointed to*, not just a name, which means that even
+    with nothing beyond this, self-referential structs constitute a cycle.
+    Forwards hash in nothing beyond their name and kind (but see below).  We
+    remember the final computed hash value (as a string) in the ctf_dedup_atoms
+    dictionary, so we can just compare hash values by pointer equality
+    elsewhere, and so that we can store copies of hash values everywhere without
+    paying the memory cost for more than a pointer.
+
+ 11. If this type is a forward, and the forward has a definition in scope in this
+     TU, do *not* return the hash value we just computed: rather, throw it away,
+     and hash the definition the forward is forwarding to instead.
+
+ 12. If not, and we know which structures and unions have unambiguous definitions
+     across all input TUs (something computed by a prior round of hashing), and
+     this forward relates to a single unambiguous definition in some other TU (or
+     set of TUs), hash that unambiguous definition instead. This is the only
+     place that switches TUs as part of the recursive walk: we will switch back
+     as we unwind (and as such it is a possible bug locus, though I think this
+     algorithm works, because the hash of identical structures within two TUs
+     will, if they cross TUs to a third, always traverse to the same structure
+     and compute the same hash from that third structure, since it is by
+     definition unambiguous.)
+
+ 13. Because types may refer to the ctf_id_t of a forward or its definition
+     interchangeably, we record the mapping between these forwards' type IDs and
+     their definitions' type IDs in cd_replaced_types.  All lookups in
+     cd_type_hashes, including the lookup above but also the lookups at emission
+     time, check cd_replaced_types first.  If this is a replaced type, return
+     the hash just computed here.
+
+ 15. Remember the type in cd_type_hashes, and call the population function our
+     caller requested. (If you like, you can model this as hashing everything
+     and then calling the population function on every type in turn, but getting
+     the ordering of population-function calls right if you actually do it that
+     way would be painful.)
+
+This would work if the type graph had no cycles, no self-referential structs,
+etc: but the graph obviously does contain cycles if you consider
+self-referential structs, and contains many more if you chase forwards to their
+referents as aggressively as we do.  So we must detect cycles as we go.  Given
+that a cycle can be entered in different places, e.g. in
+
+```
+struct B;
+struct A { struct B foo; };
+struct B { struct A bar; };
+```
+
+other types could refer to either struct A or B, the hashing algorithm above may
+enter a cycle at any point in that cycle: but we want to consider one cycle
+entered in two different places to be the same cycle, hashed identically.
+
+We solve that by extending the algorithm above with a simple breadcrumb-based
+cycle detector.  The cycle-detector works by remembering (as we recurse down)
+which types we are working on, then, if we spot a type we are already working on
+in the recursive traversal, we know both that we are in a cycle and where the
+top of that cycle is.  On unwinding, we merge this knowledge across recursive
+branches, then when we hit the top of the cycle, rehash it starting from a fixed
+point determined by comparing the names of suitable types on the way up.
+
+The hashing function receives the state for the cycle detector at the type above
+this one ("cycle_detection_above"), and the state for this one type
+("cycle_detection"): it itself initializes new state ("cycle_detection_below")
+for the next level of recursion down.  It is each level of recursion's
+responsibility to merge "cycle_detection" into "cycle_detection_above", then
+blank out "cycle_detection" so that it does not contaminate its sibling
+types. (This could have been implemented by having every hashing call do the
+blanking out for the "cycle_detection_below" right after the call, but this
+would have been much more bug-prone due to the sheer number of distinct
+recursive call sites.)
+
+The merging of cycle-detector state is done by ctf_dedup_propagate_upwards: all
+non-error return loci from ctf_dedup_rhash_type that might possibly be in a
+cycle must call ctf_dedup_propagate_upwards first, as long as they might
+participate in cycles that haven't yet been rehashed.  (The only places that
+last bit applies to are the return point for the unknown/unimplemented type, the
+return point for top-of-cycles rehashing, and the return loci for types in the
+cd_type_hashes cache, all of which must already have been rehashed if they need
+it and cannot be contained within larger cycles without them having been
+identified and rehashed as well. This is a possible bug locus: I'd be happy if
+someone else could verify this reasoning.)
+
+(This is all made more complicated by the desire to not rehash types more than
+once unless we absolutely have to, but that's the gist of it.)
+
+ 1. Traverse each type in each TU.  Consider the unimplemented type to have the
+    all-zero hash and return it immediately.
+
+ 2. If we are not currently in a recursive rehashing, look in the temporary
+    per-cycle hash cache to see if we have seen a type with this ID before: if
+    we have, restore the cycle-detector state we preserved at the time (so we
+    know where e.g. the top of the cycle would be if we had traversed all these
+    types) and return the hash of that type from out of the temporary per-cycle
+    hash cache (but see below for complexities around "replaced types" and
+    chased forwards: note, the existing code doesn't take this into account
+    because I just spotted this while writing these docs).  (This cache is
+    emptied whenever we hit the top of a cycle: see step 9 below.)
+
+ 3. See if we have seen a type with this ID before: if we have, just return its
+    hash from out of cd_type_hashes (but see below for complexities around
+    "replaced types" and chased forwards).
+
+ 4. Initialize the local cycle-detection state for this type and points below,
+    and check to see if this type is the bottom of a cycle (see
+    ctf_dedup_type_bottom_of_cycle) by checking to see if we are already working
+    on this type.  If the recursion depth D of the type when we worked on it
+    last is closer-to-zero than the depth previously known to be the top of this
+    cycle, this type is the top of its cycle: adjust the top-of-cycle depth to
+    match D.  If the type is the bottom of a cycle, pretend that it is of kind
+    CTF_K_UNKNOWN (simply to avoid hashing in any more state into it and to
+    suppress further downward recursion and break the cycle): otherwise,
+    remember that we are working on this type now.
+
+    If this type is in a cycle, and is a forwardable kind (struct, union, enum)
+    with a name (i.e. a tagged struct/union/enum), it is a candidate for a fixed
+    point to start the rehashing from.  Record that name, and the corresponding
+    type ID.  (XXX done elsewhere right now).  (We consider only tagged
+    structs/unions/enums as potential fixed points because *all* cycles must
+    contain at least one of these, so if we look at these we have no risk of
+    ending up with a cycle with no fixed point to rehash from: and if one of
+    these is guaranteed to exist, there's no point looking at any other names,
+    so we can save a tiny bit of time.)
+
+ 5. Each such type gets a hash value determined by combining the hash values of
+    the type's name, kind, isroot flag, and per-kind state: references to other
+    types are determined by chasing to and hashing the other type. Only
+    user-visible components of a type are part of the hash value: things like
+    the type's vlen do not contribute to the hash valu (but the things stored in
+    the vlen's variable-length data will usually appear and will contribute).
+    It's as you'd expect: structures and unions get each member hashed in turn,
+    and the members' names; enums get all their names and enumeration values
+    hashed; arrays get the size and index type etc hashed; functions get the
+    types of all the args and return type hashed, etc.  Pointers to types hash
+    in the *hash of the type pointed to*, not just a name, which means that even
+    with nothing beyond this, self-referential structs constitute a cycle.
+    Forwards hash in nothing beyond their name and kind (but see below).  We
+    remember the final computed hash value (as a string) in the ctf_dedup_atoms
+    dictionary, so we can just compare hash values by pointer equality
+    elsewhere, and so that we can store copies of hash values everywhere without
+    paying the memory cost for more than a pointer.
+
+ 6. The cycle detector affects this in one way: all downward recursions get
+    passed the downwards cycle-detector state, cycle_detection_below, as their
+    cycle_detection parameter, and their this-node state, cycle_detection, as
+    their cycle_detection_above parameter. i.e. they change like this for a call
+    from recursion depth N to depth N+1:
+
+    cycle_detection_above N+1 = cycle_detection N
+    cycle_detection N+1 = cycle_detection_below N
+    cycle_detection_below N+1 = new, on the stack
+
+    cycle_detection_below is initialized once, passed down to children, and
+    otherwise ignored: the children take care of annulling it at their exit
+    points (this should probably changed so that children annul it on *entry*
+    and the parent does nothing but store it).
+
+    cycle_detection_above is propagated into from cycle_detection right before
+    children which might be participating in cycles return.
+
+    cycle_detection (the same thing as cycle_detection_above in children)
+    is populated by ctf_dedup_bottom_of_cycle and then receives the propagated
+    state from cycle_detection_below in its children.
+
+    We'll cover the merging process below.
+
+ 7. If the type is the bottom of a cycle, we return its hash here and do nothing
+    more.  (This should probably be moved above the whole rehashing loop: then
+    we could avoid the whole faking bottom-of-cycle types as CTF_K_UNKNOWN
+    thing.)
+
+ 8. Note that we are no longer working on that type (so that further
+    bottom-of-cycle checks by child nodes, if there were any, would conclude
+    that this type was not in a cycle).
+
+ 9. We are at the top of a cycle iff we are in a cycle and our recursion depth
+    is equal to the top-of-cycle depth. We cannot also be at the bottom of a
+    cycle in this case: the shortest possible cycle depth, for a directly
+    self-referential structure, is two.
+
+ 10. If we are at the top of a cycle (the recursion depth is equal to the
+     cycle-detection state's top-of-cycle value), initiate a rehashing from a
+     stable point.  Empty the temporary per-cycle hash cache: all the values in
+     it are about to be recomputed.  Then initiate a recursive rehashing from the
+     cdcd_fixed_point_id, a fixed point for all traversals into this cycle, with
+     the CTF_DEDUP_HASH_INTERNAL_CYCLE flag to note that this is a rehashing
+     (this flag is never turned off by downward traversals). Make sure that in
+     the course of this rehashing the cycle detector didn't find *another* cycle
+     terminating *above* this point (how could it?  excepting a bug, of course),
+     then fetch the hash of *this* type from cd_type_hashes (which was probably
+     rehashed way down in the middle of the fixed-point cyclic rehashing), bump
+     the count of cycles, blank out the cycle_detection state at our level (but
+     allocated by our parent) to avoid contaminating our sibling types, and
+     return.
+
+ 11. If this type is a forward, and the forward has a definition in scope in this
+     TU, do *not* return the hash value we just computed: rather, throw it away,
+     and hash the definition the forward is forwarding to instead.
+
+ 12. If not, and we know which structures and unions have unambiguous definitions
+     across all input TUs (something computed by a prior round of hashing), and
+     this forward relates to a single unambiguous definition in some other TU (or
+     set of TUs), hash that unambiguous definition instead. This is the only
+     place that switches TUs as part of the recursive walk: we will switch back
+     as we unwind (and as such it is a possible bug locus, though I think this
+     algorithm works, because the hash of identical structures within two TUs
+     will, if they cross TUs to a third, always traverse to the same structure
+     and compute the same hash from that third structure, since it is by
+     definition unambiguous.)
+
+ 13. Because types may refer to the ctf_id_t of a forward or its definition
+     interchangeably, we record the mapping between these forwards' type IDs and
+     their definitions' type IDs in cd_replaced_types.  All lookups in
+     cd_type_hashes, including the lookup above but also the lookups at emission
+     time, check cd_replaced_types first.  If this is a replaced type, return
+     the hash just computed here.
+
+ 14. Remember the type: if this is a cycle, but *not* a cyclic rehashing, the
+     hash value we have computed will be invalidated soon, so remember it in the
+     temporary per-cycle hash cache, along with the entire cycle-detector state:
+     anyon wanting this value will want to know what the top of the cycle was
+     known to be at the time, what the fixed point was, etc. Otherwise, this is
+     a permanent and unchanging hash value: remember it in cd_type_hashes.
+
+ 15. Call the population function our caller requested. (If you like, you can
+     model this as hashing everything and then calling the population function
+     on every type in turn, but getting the ordering of population-function
+     calls right if you actually do it that way would be painful.)
+
+ 16. (and at every other return point): propagate cycle-detector state upwards
+     via ctf_dedup_propagate_upwards (see above).  Propagation of state for a
+     type in a cycle consists of several independent stages:
+
+     - if this type is in a cycle, the parent type is also in a cycle.
+       (Propagation is not done when we are the top of a cycle.)
+
+     - propagate the fixed-point name and the matching ID of the type with that
+       name upwards if either there is no name in the cycle-detector state above
+       or the name strcmp()-sorts later than the name  below. (strcmp() is
+       arbitrary: the comparator can be anything as long as it is stable.)
+
+     - propagate the top-of-cycle depth upwards iff it is lower (I.e. closer to
+       the top of the call stack) than the depth in the state above. This means
+       the cycle known about above has been subsumed by a larger one, which if
+       rehashed will also rehash the smaller sub-cycle.
+
+     - blank out the cycle-detector state below, which will be reused for any
+       siblings of this type and must not contaminate them.
+
+I *think* this works. The effect should be to propagate is-in-a-cycle
+information up the call graph, pushing tops-of-cycles upwards as needed and
+finding earlier and earlier-sorting fixed points as we go: then, when we
+eventually unwind to the top-of-cycle we spotted, we have a consistent fixed
+point no matter which TU or type this cycle was entered from, and once we rehash
+we have a consistent hash no matter which TU we might be in, if this really is
+the same cycle. (Is it working? No, so the reasoning is clearly flawed, but it
+*seems* like it should work once the bugs are knocked out of it.)
+
 # Grouping
 
 The fundamental operation of the deduplicator, applied multiple times in
@@ -242,52 +573,7 @@ Here's how to group a set of dictionaries:
    the output (at this stage, as a pure optimization to speed up hashing of
    other things that cite the same type: it is not otherwise used).  We detect cycles 
 
-   Cyclic data structures present extra complexities here: we want all items in
-   a cycle to yield unchanging hash values no matter at what point we enter the
-   cycle, because different TUs may enter the same cycle at different
-   points. Detection of cyclic data structures, and isolation of the cycles, is
-   done by tracking the global type IDs of all structs and unions that we are
-   currently recursing under, and removing them from the tracking as we unwind
-   the recursion up past them again: if we encounter one we have already seen as
-   we work downwards, we know this is a cycle.  To break the cycle, we pretend
-   the just-encountered bottom-of-cycle is a forward and avoid stashing away its
-   hash value in cd_type_hashes: but this is only enough to prevent infloops,
-   not enough to ensure that we are hashing cycles with the same hash values
-   every time we encounter them.  To do that, we must determine some unique
-   starting point that all hashing operations that traverse this cycle can start
-   from, and that must be present at least once in every cycle.  We already have
-   a thing we can use for this: the names of structs and unions that participate
-   in the cycle. All cycles must have at least one and they must be unique
-   within the TU (and thus, unique within every TU that contains this particular
-   cycle, even if we cross TUs to unify forwards with their referents, as a
-   later hashing stage does: see below).  So we remember the global type ID of
-   the bottom-of-cycle struct, and as we unwind we track the global type ID and
-   name of the structure with the lowest-ASCII-sorting name that we have found
-   in the cycle so far. In the process, we will probably find and recurse
-   downwards through more structure members, etc. These do *not* necessarily
-   participate in the cycle: the downward recursion does not carry the cyclic
-   information with it -- but it might have some when it comes back up, since
-   you can easily have a structure that references itself via multiple
-   members. So whenever we traverse the members of a struct or union, check to
-   see if it is known to be in a cycle and keep around the lowest-sorting name
-   and its global type ID, as before.  Intern the hash values of all hashes
-   found in this cycle in a *temporary* hash table, not in the main
-   cd_type_hashes. (This is a pure optimization: we could discard it at any
-   point and nothing would change.)
-
-   We can detect the top of the cycle by checking as we unwind to see if the
-   entry we are currently processing was participating in the cycle and whether
-   the traversal below this point ever encountered any elements which have a
-   lower recursion depth than this element: if not, this must be the top of a
-   cycle (though there might be other live cycles further up that this is a
-   non-cyclic branch of). Once we unwind to the top of any cycle, we are ready
-   to hash the cycle for real. Discard the temporary hashtab we interned the
-   cycles in, and restart hashing starting from the global type ID we recorded
-   as the lowest-ASCII-sorting name in this cycle. We need do nothing special
-   now: the hashing is identical to non-cyclic hashes. However, at this stage we
-   do record the members of this cycle in a pair of mappings from/to
-   arbitrarily-assigned cycle ID<->type hash value: we use this later on to
-   ensure that if any member of a given cycle is marked conflicted, all are.
+   See "Hashing and cycle detection" above for more info on the hashing scheme.
 
    Populate, in cd_all_structs, a mapping from the name of each
    struct/union/enum to a mapping from type hash to global type ID: if we have
