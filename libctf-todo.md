@@ -14,17 +14,8 @@ probably a good thing for someone else to try).
 
 # Deduplicator improvements
 
-Make it work.
-
-Implement variable-section linking for the deduplicator (easy, using most of the
-code already present for the non-deduplicating linker).
-
-Implement support for 32-bit: this is the IDS_NEED_ALLOCATION case, which
-requires type IDs to be pointers into a hash of malloced (input num, ctf_id_t)
-pairs, where on 64-bit we can just pack both into a void * without allocation.
-
-In the further future, implement a GC pass so that unreferenced types and all
-types that depend on them are erased.
+Implement a GC pass so that unreferenced types and all types that depend on them
+are erased.
 
 # Missing features
 
@@ -35,14 +26,6 @@ deduplicated types as it already does for the contents of the variable
 section. I'm fairly sure I said I was going to optimize things somewhat here,
 but I can't remember how: Indu would know (or, when I get to this, I'll check my
 email and find out).
-
-# Testsuite
-
-libctf needs one, but it can't really happen until the deduplicating linker is
-done. Probably, to start with, most of it will be an .exp that compiles groups
-of source files with -gt and links them, then objdumps and readelfs them and
-diffs the results with some canonical copy. In the longer term individual API
-functions need unit tests too.
 
 # libctf intermediate representation
 
@@ -81,7 +64,9 @@ signalled by not giving the child ctf_file_t's a parent label.)
 
 ## Type section compactness improvements
 
-Extend CTF_K_FUNCTION to include arg names (BTF has this, it seems useful)
+Extend CTF_K_FUNCTION to include arg names (BTF has this, it seems useful) and
+find some way to indicate that a function is unprototyped (no args, rather than
+void args).
 
 Introduce new ctf_ttype_t with new info word, which saves four bytes per suitable type:
 
