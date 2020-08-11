@@ -62,6 +62,17 @@ we can make this transparent to users (except that they don't need to
 ctf_import() the parent container any more, but that's OK, that is compatibly
 signalled by not giving the child ctf_file_t's a parent label.)
 
+## Make the variable section redundant
+
+It can be made redundant to the data object section given one format change, a
+new header field that gives an index to add to all indexes in the object index
+section.  You can then have a single data object section that contains both
+indexes less than the boundary (in the symtab), and indexes above the boundary
+(covered by the object index). Sort the object index section into ascending
+order by name and migrate variable section entries into it, and you have
+supplanted the variable section. Do the same with the function info and its
+index and you have the same feature for functions.
+
 ## Type section compactness improvements
 
 Extend CTF_K_FUNCTION to include arg names (BTF has this, it seems useful) and
