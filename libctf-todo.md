@@ -195,7 +195,7 @@ enable this, and if enabled, children with a type with the same name get that
 type used instead.  (I still can't see a way to make this work for unnamed
 types, but most types this applies to have names.)
 
-# Overall improvements
+# Compression improvements
 
 Introduce LZMA compression (easy, but what happens if the consumers do not have
 a binutils linked against liblzma? needs some thought. What happens with
@@ -205,3 +205,8 @@ Try Burrows-Wheeler compression of everything (or of just the strtab) before
 compression. Given that Burrows-Wheeler helps almost any compressor (bzip2 was
 nothing but Burrows-Wheeler and RLE) it might help a lot (but the time cost
 might be too high).
+
+Introduce a "trial serialization" phase, where we make trial decisions, try
+compressing, then adjust them and see if the compression improves.  Relatively
+expensive, but might have considerable gains someitmes.  (Current decisions we
+might adjust: the index / pad tradeoff for indexed symtab sections.)
