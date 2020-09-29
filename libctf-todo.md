@@ -73,6 +73,16 @@ order by name and migrate variable section entries into it, and you have
 supplanted the variable section. Do the same with the function info and its
 index and you have the same feature for functions.
 
+## Unify data object and function info sections
+
+Not only do these sections have names it is downright impossible to keep
+straight, they are redundant: now we store all function prototypes in the type
+section as CTF_K_FUNCTION symbols, a function symbol is in all useful respects
+just a data symbol with a different type, and storing them in separate sections
+just makes everything more complex to no end.
+
+Unify them into one overarching symtab section.
+
 ## Type section compactness improvements
 
 Extend CTF_K_FUNCTION to include arg names (BTF has this, it seems useful) and
