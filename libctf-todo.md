@@ -17,6 +17,25 @@ probably a good thing for someone else to try).
 Implement a GC pass so that unreferenced types and all types that depend on them
 are erased.
 
+## Deduplicator cycle detection
+
+The dedup machinery can still get stuck in a cycle if the compiler emits
+corrupted CTF, e.g. a cycle of reference types (e.g. volatile -> const ->
+volatile) pointing to each other, or a cycle that contains only non-tagged
+structs/unions (maybe a tag got lost, one null byte in the wrong place could do
+it).  Hellman came up with an algorithm we can adjust to spot this case very
+cheaply.
+
+We keep a cycle-detection slot in which we remember a single GID. Every time the
+recursion depth in the hashing machinery passes 2^n, either when winding or
+unwinding, we blank that GID. Whenever we recurse downwards, and we are not
+looking at a stub (which, obviously, might be a cycle member legitimately, and
+we're going to break it), if the slot is not blank and is the same as the GID we
+are looking at now, this is a cycle.  If the slot is blank, fill it out.
+
+That suffices. It can take up to half the current recursion depth to spot a
+cycle, but it will always spot it in the end.
+
 # Missing features
 
 One major feature is missing: the linker, and libctf, have no support for
@@ -92,10 +111,10 @@ void args).
 Introduce new ctf_ttype_t with new info word, which saves four bytes per suitable type:
 
 <pre>
-               ------------------------------|
-   ctt_tinfo:  | kind | isroot | vlen | tiny |
-               ------------------------------|
-               15   11    10    9     1      0
+               ---------------------|
+   ctt_tinfo:  | kind | tiny | vlen |
+               ---------------------|
+               15     11    10      0
 typedef struct ctf_ttype
 {
   uint32_t ctt_name;            /* Reference to name in string table.  */
@@ -109,16 +128,17 @@ typedef struct ctf_ttype
 </pre>
 
 This is like ctf_stype_t except that one bit is taken from vlen in ctt_info to
-indicate that this type is encoded in a ttype. Only types with type kinds < 16,
-ctt_size/ctt_type that fit within 16 bits can use this representation. Because
-it does not overlap the ctf_stype_t, this requires considerable rejigging of
-libctf to essentially introduce an intermediate representation we can work on
-instead of working in the raw type array, but the savings are significant for
-most containers (since most frequently-referenced types have low values), and
-dropping alignment requirements allows further flexibility elsewhere. But saving
-most space with this requires new structure members: Add new pre-emission
-optimization phase that shuffles type IDs so that frequently-referenced types
-end up at low IDs, and the types citing them can use ctf_ttype
+indicate that this type is encoded in a ttype. Only root-visible types with type
+kinds < 16, ctt_size/ctt_type that fit within 16 bits, and a suff can use this
+representation. Because it does not overlap the ctf_stype_t, this requires
+considerable rejigging of libctf to essentially introduce an intermediate
+representation we can work on instead of working in the raw type array, but the
+savings are significant for most containers (since most frequently-referenced
+types have low values), and dropping alignment requirements allows further
+flexibility elsewhere. But saving most space with this requires new structure
+members: Add new pre-emission optimization phase that shuffles type IDs so that
+frequently-referenced types end up at low IDs, and the types citing them can use
+ctf_ttype
 
 v4 structures and unions have a single word of variant data at the start, before the structure array:
 
