@@ -46,6 +46,43 @@ section. I'm fairly sure I said I was going to optimize things somewhat here,
 but I can't remember how: Indu would know (or, when I get to this, I'll check my
 email and find out).
 
+# Lookup improvements
+
+## ctf_lookup_by_name
+
+This is the function which contains a halfwitted C decl parser so you can pass
+it things like foo * or foo->bar.baz and get back the right ctf_id_t. It has
+several deficits. The parser isn't very good, but it's not the real problem:
+it's good enough for what it does. The problems lie elsewhere:
+
+ - If you look up foo *, we have to look up foo by name and then hunt for a
+   pointer to it.  We do this with ctf_ptrtab, which points from types to
+   pointers to them: but this is constructed at ctf_open time, so it only
+   contains pointers in *this dict*. If foo * is in a child dict, it is never
+   found and the lookup fails, even if the lookup was done from the perspective
+   of the child in the first place.  The solution is to have another array,
+   ctf_pptrtab, which is populated in children after a parent is imported:
+   it's a copy of the parent's ctf_ptrtab with elements that are pointed to
+   by types in children adjusted to point to those types instead.
+
+ - If there is a data object or variable foo, you'd expect to be able to look up
+   'foo' to get its type, or e.g. foo->bar if it's a pointer to a structure
+   containing a field 'bar'.  You can't.  DTrace has extra code just to do
+   this. This seems wrong, and it's easy to fix.
+
+## Alternate lookup, ctf_lookup_by_path
+
+ctf_lookup_by_name containing a C decl parser is... clunky. For
+language-independent type lookup, and for simpler lookup where the caller
+doesn't have to care whether things are pointers or not, we would like to be
+able to look up things by something kind of like a filesystem path: foo/bar/baz
+would be the equivalent of foo->bar.baz or foo.bar->baz or whatever: it's
+unambiguous in any case and easier to construct.
+
+We might want two variants of this one of which takes an array of path elements,
+one of which takes a string and a separator (and turns it into an array and
+passes it to the first such function).
+
 # libctf intermediate representation
 
 The degree of reduplication in ctf-types.c and ctf-create.c has become
