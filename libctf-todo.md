@@ -12,6 +12,13 @@ probably a good thing for someone else to try).
 
 (Backtrace section not documented at all yet, but it will happen.)
 
+# Outright bugs
+
+## Dedup bugs
+
+The deduplicator is not dedupping function types properly: see
+data-func-conflicted.d's output.
+
 # Deduplicator improvements
 
 Implement a GC pass so that unreferenced types and all types that depend on them
@@ -45,6 +52,12 @@ deduplicated types as it already does for the contents of the variable
 section. I'm fairly sure I said I was going to optimize things somewhat here,
 but I can't remember how: Indu would know (or, when I get to this, I'll check my
 email and find out).
+
+# Add caching to ctf_archive_iter
+
+ctf_archive_next exploits the new dict caching machinery, but ctf_archive_iter
+doesn't.  Fix this (probably by re-expressing ctf_archive_iter in terms of
+ctf_archive_next).
 
 # Lookup improvements
 
@@ -82,6 +95,12 @@ unambiguous in any case and easier to construct.
 We might want two variants of this one of which takes an array of path elements,
 one of which takes a string and a separator (and turns it into an array and
 passes it to the first such function).
+
+# libctf testsuite
+
+We'd like to test ctf_symbol_next in all three cases (dynamic symtab, indexed
+symtab, unindexed symtab). Even ld -r tests only test the indexed and unindexed
+cases, not dynamic...
 
 # libctf intermediate representation
 
