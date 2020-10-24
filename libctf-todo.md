@@ -127,6 +127,17 @@ types can work over the latest file format version, and we can add complex new
 packing requirements and file format complexity without making having to change
 anything other than ctf_expand and ctf_shrink.
 
+# Format v4 improvements
+
+## Properly denote the names of sections used in CTF dicts
+
+Right now, we are forced to guess whether the string and symbol table sections
+the CTF consumer uses are the same as those used by the producer, via a header
+flag in the preamble.  Replace this with header fields giving the section names
+(which will probably have to be stored in the CTF strtab simply because they'll
+be needed to get hold of the external strtab), so we can be sure of always
+agreeing between producer and consumer.
+
 ## Drop CTF archives inside .ctf sections
 
 New scheme (still under design) allowing the linker to cease producing CTF
