@@ -83,6 +83,23 @@ it's good enough for what it does. The problems lie elsewhere:
    containing a field 'bar'.  You can't.  DTrace has extra code just to do
    this. This seems wrong, and it's easy to fix.
 
+ - The compiler emits anonymous structs and unions like this:
+
+     3: struct foo (size 0x20)
+        [0x0] (ID 0x3) (kind 6) struct foo (aligned at 0x8)
+            [0x0] (ID 0x6) (kind 3) const char * name (aligned at 0x8)
+            [0x40] (ID 0x2) (kind 10) int_example discriminator (aligned at 0x4)
+            [0x80] (ID 0x7) (kind 3) struct foo * self (aligned at 0x8)
+            [0xc0] (ID 0x8) (kind 7) union  (aligned at 0x4)
+                [0xc0] (ID 0x9) (kind 8) enum e e (aligned at 0x4)
+                [0xc0] (ID 0x1) (kind 1) int e_as_i:32 (aligned at 0x4, format 0x1, offset:bits 0x0:0x20)
+
+   Nothing in libctf knows how to traverse these things (in particular, you
+   can't look up things in them via ctf_lookup_by_name at all, or via member
+   lookup): while finding a way of doing it is a little difficult, it is worth
+   doing because the alternative is to fuse the anonymous unions into their
+   containing struct/union, losing their identity entirely.
+
 ## Alternate lookup, ctf_lookup_by_path
 
 ctf_lookup_by_name containing a C decl parser is... clunky. For
