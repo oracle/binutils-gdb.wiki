@@ -304,6 +304,92 @@ enable this, and if enabled, children with a type with the same name get that
 type used instead.  (I still can't see a way to make this work for unnamed
 types, but most types this applies to have names.)
 
+## Some new type kinds
+
+### CTF_K_DELTA
+
+This reference kind refers to an existing type (so far, structs, unions, or
+enums seem useful), but instead of a membership list it has a set of
+instructions that describes how to mutate that type ID's member list to yield a
+new type (they're so simple this hardly counts as a language, even a little one:
+it has no state or flow control and is just a list of mutations to apply).  Like
+CTF_K_SLICE, it is not visible to the lookup API: only the results of its
+application are visible.
+
+To avoid alignment problems we split this into two. so the struct/union vlen
+looks like this:
+
+struct ctf_delta_insn
+{
+  size_t num_insns;
+  enum ctf_delta_insn insns[num_insns];
+  array of insn data[num_insns];
+}
+
+Most plausible instructions are pointless because e.g. string entries are only a
+strtab offset (four bytes) so they're not actually that long.  More useful
+instructions affect ranges of members all at once:
+
+enum ctf_delta_insn { CTF_DELTA_SIZE, CTF_DELTA_SIZE64, CTF_DELTA_NEW_MEMBER,
+                      CTF_DELTA_MOVE_MEMBERS, CTF_DELTA_MOVE_MEMBERS64,
+                      CTF_DELTA_DEL_MEMBERS };
+
+The insn data is different for each instruction. If the size of the structure is
+changed, a CTF_DELTA_SIZE or CTF_DELTA_SIZE64 instruction says what it changes
+to: CTF_DELTA_SIZE(64) is always first in the insn array if it is present at
+all. The member-changing stuff uses ctf_member or ctf_lmember as appropriate for
+the CTF_DELTA_SIZE(64).
+
+struct ctf_delta_size
+{
+  uint32_t ctlm_new_size;
+};
+
+struct ctf_delta_size64
+{
+  uint32_t ctlm_new_sizehi;
+  uint32_t ctlm_new_sizelo;
+};
+
+struct ctf_delta_new_member
+{
+  ctf_(l)member_t member;
+};
+
+struct ctf_delta_move_members
+{
+  uint32_t first_moved;
+  uint32_t num_moved;
+  int32_t offset_delta;
+};
+
+struct ctf_delta_move_members64
+{
+  uint32_t first_moved;
+  uint32_t num_moved;
+  uint32_t offset_deltalo;
+  int32_t offset_deltahi;
+};
+
+struct ctf_delta_del_members
+{
+  uint32_t first_del;
+  uint32_t num_del;
+};
+
+The enum vlen has different instructions and I haven't thought them through
+yet. Is add/del-range enough, or do we also want "add this value to all enums"
+or something? probably not, that feels like a thing that would hardly ever be
+used...
+
+### CTF_K_NAME
+
+This reference type just specifies a new named type with a definition (and kind)
+identical to some other type. It is *not* the same as a CTF_K_TYPEDEF because,
+like CTF_K_SLICE or CTF_K_*_DELTA, it is not visible to the lookup API.  It's
+especially useful for big types like function types or structs.  It's possible
+we could merge this into CTF_K_DELTA (with a zero-length list).
+
 # Compression improvements
 
 Introduce LZMA compression (easy, but what happens if the consumers do not have
