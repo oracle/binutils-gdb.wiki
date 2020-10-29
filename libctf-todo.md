@@ -14,11 +14,6 @@ probably a good thing for someone else to try).
 
 # Outright bugs
 
-## Dedup bugs
-
-The deduplicator is not dedupping function types properly: see
-data-func-conflicted.d's output.
-
 # Deduplicator improvements
 
 Implement a GC pass so that unreferenced types and all types that depend on them
