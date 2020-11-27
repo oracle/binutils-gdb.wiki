@@ -12,18 +12,6 @@ probably a good thing for someone else to try).
 
 (Backtrace section not documented at all yet, but it will happen.)
 
-# API improvements
-
-## (speculative) better error handling
-
-It would be nice to be able to do chains of lookups and know after you've done
-them all that "these all failed because of ERROR", without having all the later
-operations overwrite the earlier error with -ECTF_BADID.
-
-Having a separate ctf_query_errno, updated exactly when ctf_errno is except not
-updated if the input type to a query operation is (ctf_id_t) -1, would implement
-this.  May be contentious...
-
 # Outright bugs
 
 # Deduplicator improvements
@@ -125,6 +113,18 @@ passes it to the first such function).
 We'd like to test ctf_symbol_next in all three cases (dynamic symtab, indexed
 symtab, unindexed symtab). Even ld -r tests only test the indexed and unindexed
 cases, not dynamic...
+
+# General API improvements
+
+## (speculative) better error handling
+
+It would be nice to be able to do chains of lookups and know after you've done
+them all that "these all failed because of ERROR", without having all the later
+operations overwrite the earlier error with -ECTF_BADID.
+
+Having a separate ctf_query_errno, updated exactly when ctf_errno is except not
+updated if the input type to a query operation is (ctf_id_t) -1, would implement
+this.  May be contentious... on hold for now.
 
 # libctf intermediate representation
 
