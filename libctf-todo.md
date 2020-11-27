@@ -40,14 +40,6 @@ cycle, but it will always spot it in the end.
 
 # Missing features
 
-One major feature is missing: the linker, and libctf, have no support for
-writing out the function info or data object sections. libctf needs to learn to
-write them out, and the linker needs to learn to tie them to the set of
-deduplicated types as it already does for the contents of the variable
-section. I'm fairly sure I said I was going to optimize things somewhat here,
-but I can't remember how: Indu would know (or, when I get to this, I'll check my
-email and find out).
-
 # Add caching to ctf_archive_iter
 
 ctf_archive_next exploits the new dict caching machinery, but ctf_archive_iter
