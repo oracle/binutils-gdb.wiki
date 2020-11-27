@@ -46,9 +46,24 @@ ctf_archive_next exploits the new dict caching machinery, but ctf_archive_iter
 doesn't.  Fix this (probably by re-expressing ctf_archive_iter in terms of
 ctf_archive_next).
 
+## warn when the linker will silently throw away outdated info sections
+
+When linking discovers a v3 CTF input with a nonzero-size func info section but
+no CTF_F_NEWFUNCINFO flag, we should warn, since libctf will discard it (yes, it
+always did, but it is now surprising that it does so because it does now claim
+that it can handle the func info section.)
+
 # Lookup improvements
 
-## ctf_lookup_by_name
+## ctf_lookup_by_symbol_name
+
+We know our symbol table and often (when indexed lookups are in use) we are
+actually working using symbol names, looking up the passed-in symidx in
+the symtab and working from there.  It's ridiculous that we don't have a
+ctf_lookup_by_symbol_name so that users can use the symbol name if they
+want to, not just the symbol index.
+
+## CTF type lookup and ctf_lookup_by_name
 
 This is the function which contains a halfwitted C decl parser so you can pass
 it things like foo * or foo->bar.baz and get back the right ctf_id_t. It has
@@ -86,6 +101,10 @@ it's good enough for what it does. The problems lie elsewhere:
    lookup): while finding a way of doing it is a little difficult, it is worth
    doing because the alternative is to fuse the anonymous unions into their
    containing struct/union, losing their identity entirely.
+
+## enum member lookup
+
+Wei-min reports that this may be broken. Cause unknown as yet.
 
 ## Alternate lookup, ctf_lookup_by_path
 
