@@ -40,7 +40,7 @@ cycle, but it will always spot it in the end.
 
 # Missing features
 
-# Add caching to ctf_archive_iter
+## Add caching to ctf_archive_iter
 
 ctf_archive_next exploits the new dict caching machinery, but ctf_archive_iter
 doesn't.  Fix this (probably by re-expressing ctf_archive_iter in terms of
