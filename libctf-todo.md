@@ -78,6 +78,61 @@ it's good enough for what it does. The problems lie elsewhere:
 
 Wei-min reports that this may be broken. Cause unknown as yet.
 
+## Lookup of type chains terminating in deduplicated ambiguous types
+
+When the deduplicator finds a structure or union with an ambiguous definition
+(different definitions in different TUs), or one that transitively depends on an
+ambiguous type, it emits the structure and its dependent types in the child TU
+and emits a forward into the parent.  This is all very well, and a user gets a
+forward when they try to look it up in the parent, and can go hunting for the
+real definition in the children (and this forward can be in places normally
+prohibited in C, like an array of forwards)... but now what happens when you
+open one of those children? You get a struct in the child... and a forward in
+the parent. They are not unified, so a lookup of the type in the parent *still*
+hits a forward and you *still* have to do a ctf_lookup_by_name to find the
+child!
+
+This is very unpleasant, breaks real code (DTrace really doesn't expect forwards
+to be used as much as this, though it has always been possible), and it's only
+due to a detail of the ctf_lookup_by_name implementation that we don't end up
+with multiple definitions with the same name.  Within a single dict, forwards
+and the things they are forwards to are automatically fused together, so that
+the forward disappears: we should make the same thing appear to happen in
+parent/child relationships too, so that if you have a child dict with a
+definition of some ambiguous structure, and you look it up, the forward in the
+parent looks just like the struct in the child.
+
+This is best done by having libctf construct a set of *forward aliases* when a
+child imports a parent, which alias all forwards in the parent to their
+corresponding definitions in the child.  Lookups that yield an aliased ctf_id_t
+via any route should always yield the parent's ID (so that you can insert it
+into the parent if you want to: lookups from other child dicts will give you the
+forward with that ID); lookups *of* the type with that ID should be
+transparently redirected to the real concrete type in the child.
+
+This is a bit tricky to implement, since right now libctf simply returns types
+extracted from (e.g.) the ctt_type field without transformation.  It's easy to
+do the "lookup of alias returns real type" stuff: that's mostly just a bit of
+extra magic in ctf_lookup_by_id.  But we also need to consult the alias table
+when returning types from any of the places in CTF that can store a ctf_id_t
+(ctt_type, cts_type for slices, ct(l)m_type for structures, and cta_contents and
+I suppose even cta_index for arrays).  This is not being done at all, and it'll
+take a bit of refactoring of libctf to do so.  But this is beneficial anyway,
+because it is close to the sort of thing we'll want to do when adding an
+intermediate representation to allow us to compactify and uncompactify CTF data
+in only one place rather than (as now) scattering it around the whole library.
+So doing this will be annoying, but a general net benefit, I think.
+
+We need to do one other thing first: ctf_lookup_by_id takes a ctf_dict_t and
+modifies it to point to the parent if the type is found in the parent.  This
+must go: the alias table is necessarily in the child, so we must never do things
+from the parent's perspective if we started from the child.  We hardly ever use
+this "facility" anywhere in any case: most of the time we jump through hoops to
+*avoid* changing the ctf_dict_t even though ctf_lookup_by_id is helpfully
+changing it.  This is a pervasive change (ctf_lookup_by_id is called a lot), but
+largely mechanical, and the linker testsuite already validates (almost?) every
+case where making a mistake here might break anything.
+
 ## Alternate lookup, ctf_lookup_by_path
 
 ctf_lookup_by_name containing a C decl parser is... clunky. For
