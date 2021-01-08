@@ -69,16 +69,6 @@ it things like foo * or foo->bar.baz and get back the right ctf_id_t. It has
 several deficits. The parser isn't very good, but it's not the real problem:
 it's good enough for what it does. The problems lie elsewhere:
 
- - If you look up foo *, we have to look up foo by name and then hunt for a
-   pointer to it.  We do this with ctf_ptrtab, which points from types to
-   pointers to them: but this is constructed at ctf_open time, so it only
-   contains pointers in *this dict*. If foo * is in a child dict, it is never
-   found and the lookup fails, even if the lookup was done from the perspective
-   of the child in the first place.  The solution is to have another array,
-   ctf_pptrtab, which is populated in children after a parent is imported:
-   it's a copy of the parent's ctf_ptrtab with elements that are pointed to
-   by types in children adjusted to point to those types instead.
-
  - If there is a data object or variable foo, you'd expect to be able to look up
    'foo' to get its type, or e.g. foo->bar if it's a pointer to a structure
    containing a field 'bar'.  You can't.  DTrace has extra code just to do
