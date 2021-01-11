@@ -78,6 +78,11 @@ it's good enough for what it does. The problems lie elsewhere:
 
 Wei-min reports that this may be broken. Cause unknown as yet.
 
+## Allow the underlying size of an enum to be defined
+
+GCC can set this, but we can't: we hardwire it to a size plucked out of the air
+(the 'machine model').
+
 ## Lookup of type chains terminating in deduplicated ambiguous types
 
 When the deduplicator finds a structure or union with an ambiguous definition
