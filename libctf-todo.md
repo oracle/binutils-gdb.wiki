@@ -236,6 +236,16 @@ just makes everything more complex to no end.
 
 Unify them into one overarching symtab section.
 
+## API change: make enumerated types slice-like
+
+That is to say, rather than giving them a size themselves, like a sort of base
+type, make them into a type that holds a reference to the enumerand type, and
+let ctf_type_reference return that type.  (This matches the DWARF GCC emits and
+is closer to the actual type system, I think.)
+
+All existing callers should be happy with this, because ctf_type_reference on an
+enumerator is currently an error.
+
 ## Type section compactness improvements
 
 Extend CTF_K_FUNCTION to include arg names (BTF has this, it seems useful) and
