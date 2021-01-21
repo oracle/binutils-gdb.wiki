@@ -246,6 +246,16 @@ is closer to the actual type system, I think.)
 All existing callers should be happy with this, because ctf_type_reference on an
 enumerator is currently an error.
 
+## Try to revive string chunking
+
+The string chunking idea was ruined by the comparative incompressibility of the
+chunk indexes.  We can try to bring that back by moving the chunk index section
+to *after* the string section and compressing everything *but* the chunk index
+section (conceptually dividing dicts into compressed and non-compressed regions,
+and moving the chunk index into the non-compressed region).  This might give us
+better compression overall: or worse. But it's easy to try and might give big
+wins, so let's see.
+
 ## Type section compactness improvements
 
 Extend CTF_K_FUNCTION to include arg names (BTF has this, it seems useful) and
