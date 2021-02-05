@@ -236,6 +236,16 @@ just makes everything more complex to no end.
 
 Unify them into one overarching symtab section.
 
+## Record function prototypes somehow
+
+This probably requires a change to the CTF_K_FUNCTION so that each arg is a
+string offset / type pair, not just a string offset.
+
+## Record GCC attributes somehow
+
+This one still needs thinking about. Could we treat it as a sort of type kind
+and dedup it? That's probably best...
+
 ## API change: make enumerated types slice-like
 
 That is to say, rather than giving them a size themselves, like a sort of base
