@@ -239,7 +239,7 @@ Unify them into one overarching symtab section.
 ## Record function prototypes somehow
 
 This probably requires a change to the CTF_K_FUNCTION so that each arg is a
-string offset / type pair, not just a string offset.
+string offset / type pair, not just a type.
 
 ## Record GCC attributes somehow
 
