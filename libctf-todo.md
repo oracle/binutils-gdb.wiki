@@ -481,8 +481,14 @@ we could merge this into CTF_K_DELTA (with a zero-length list).
 # Compression improvements
 
 Introduce LZMA compression (easy, but what happens if the consumers do not have
-a binutils linked against liblzma? needs some thought. What happens with
-.gnu_debugdata, which is defined to be LZMA-compressed?)
+a binutils linked against liblzma? dlopen it! what if they don't have liblzma at
+all? oops. What happens with .gnu_debugdata, which is defined to be
+LZMA-compressed?)
+
+Making zstd the standard compressor seems likely to be a major win (not in
+binutils, but *very* common by now, so if we dlopen it if necessary we can
+almost always rely on its being around: a linker option to turn on zlib or lzma
+instead seems likely to be good enough).
 
 Try Burrows-Wheeler compression of everything (or of just the strtab) before
 compression. Given that Burrows-Wheeler helps almost any compressor (bzip2 was
