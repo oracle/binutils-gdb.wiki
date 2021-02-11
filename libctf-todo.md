@@ -389,6 +389,9 @@ enable this, and if enabled, children with a type with the same name get that
 type used instead.  (I still can't see a way to make this work for unnamed
 types, but most types this applies to have names.)
 
+(Very provisional: last thing we try, depends on almost everything else, may be
+put off until v5 or entirely ignored.)
+
 ## Some new type kinds
 
 ### CTF_K_DELTA
