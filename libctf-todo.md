@@ -54,14 +54,6 @@ ctf_archive_next).
 
 # Lookup improvements
 
-## ctf_lookup_by_symbol_name
-
-We know our symbol table and often (when indexed lookups are in use) we are
-actually working using symbol names, looking up the passed-in symidx in
-the symtab and working from there.  It's ridiculous that we don't have a
-ctf_lookup_by_symbol_name so that users can use the symbol name if they
-want to, not just the symbol index.
-
 ## CTF type lookup and ctf_lookup_by_name
 
 This is the function which contains a halfwitted C decl parser so you can pass
