@@ -511,10 +511,10 @@ we could merge this into CTF_K_DELTA (with a zero-length list).
 
 # Compression improvements
 
-Introduce LZMA compression (easy, but what happens if the consumers do not have
-a binutils linked against liblzma? dlopen it! what if they don't have liblzma at
-all? oops. What happens with .gnu_debugdata, which is defined to be
-LZMA-compressed?)
+Introduce LZMA compression and zstd compression (easy, but what happens if the
+consumers do not have a libctf linked against the compressor of discourse?
+dlopen it! fail if we don't have it at all. What happens with .gnu_debugdata,
+which is defined to be LZMA-compressed?)
 
 Making zstd the standard compressor seems likely to be a major win (not in
 binutils, but *very* common by now, so if we dlopen it if necessary we can
