@@ -412,20 +412,6 @@ for this dictionary.
 With all these optimizations simultaneously in force, structure members and
 generic type table entries drop to half their present size.
 
-## Allow types in parent dicts to cite types in child dicts
-
-We could do with a way to allow types in parent dicts to cite types in children
-(the opposite of the normal way of things) to allow us to have cycles with a few
-conflicting members without having to demote the entire cycle into per-TU
-children (possibly a major source of type duplication).  We can do this by
-having a new flag meaning "look in children" in the ctt_info: named types can
-enable this, and if enabled, children with a type with the same name get that
-type used instead.  (I still can't see a way to make this work for unnamed
-types, but most types this applies to have names.)
-
-(Very provisional: last thing we try, depends on almost everything else, may be
-put off until v5 or entirely ignored.)
-
 ## Some new type kinds
 
 ### CTF_K_DELTA and CTF_K_ALIAS
