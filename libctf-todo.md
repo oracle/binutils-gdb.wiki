@@ -300,6 +300,11 @@ and moving the chunk index into the non-compressed region).  This might give us
 better compression overall: or worse. But it's easy to try and might give big
 wins, so let's see.
 
+## Ditch the sizehi/sizelo nonsense
+
+Just use a uint64_t where appropriate.  (We still keep the uint32_t variants
+around, for compactness.)
+
 ## Type section compactness improvements
 
 Extend CTF_K_FUNCTION to include arg names (BTF has this, it seems useful) and
