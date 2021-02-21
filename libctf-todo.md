@@ -428,7 +428,7 @@ put off until v5 or entirely ignored.)
 
 ## Some new type kinds
 
-### CTF_K_DELTA
+### CTF_K_DELTA and CTF_K_ALIAS
 
 This reference kind refers to an existing type (so far, structs, unions, or
 enums seem useful), but instead of a membership list it has a set of
@@ -469,8 +469,7 @@ struct ctf_delta_size
 
 struct ctf_delta_size64
 {
-  uint32_t ctlm_new_sizehi;
-  uint32_t ctlm_new_sizelo;
+  uint64_t ctlm_new_size;
 };
 
 struct ctf_delta_new_member
@@ -489,8 +488,7 @@ struct ctf_delta_move_members64
 {
   uint32_t first_moved;
   uint32_t num_moved;
-  uint32_t offset_deltalo;
-  int32_t offset_deltahi;
+  int64_t offset_delta;
 };
 
 struct ctf_delta_del_members
@@ -503,6 +501,14 @@ The enum vlen has different instructions and I haven't thought them through
 yet. Is add/del-range enough, or do we also want "add this value to all enums"
 or something? probably not, that feels like a thing that would hardly ever be
 used...
+
+CTF_K_ALIAS is similar but much simpler: it just lets you say "this type is just
+like that one named in my ctt_type, look over there".  This lets children get
+deduplicated against types in other children (later on: right now the
+deduplicator doesn't even try to do that, but this makes it possible in future).
+
+An algorithm for actually deltafying hasn't been designed yet, though obviously
+it has something to do with Hamming distance minimization, like always.
 
 ### CTF_K_NAME
 
