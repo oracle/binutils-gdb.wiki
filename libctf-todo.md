@@ -483,3 +483,6 @@ We might want two variants of this one of which takes an array of path elements,
 one of which takes a string and a separator (and turns it into an array and
 passes it to the first such function).
 
+## Attribute lookup
+
+This needs a libctf API function of some sort.
