@@ -2,9 +2,6 @@
 
 (Utterly unofficial, off-top-of-head, not a promise etc)
 
-(needs reformatting, probably looks horrible right now since this is not really
-in markdown yet.)
-
 Roughly listed in the order I plan to do them. Generally each is a blocker for
 the ones below, but not always (e.g. LZMA-compression is quite easy to add
 without doing any of the rest, as is Burrows-Wheelerizing things, and is
