@@ -161,31 +161,6 @@ Having a separate ctf_query_errno, updated exactly when ctf_errno is except not
 updated if the input type to a query operation is (ctf_id_t) -1, would implement
 this.  May be contentious... on hold for now.
 
-# libctf intermediate representation
-
-The degree of reduplication in ctf-types.c and ctf-create.c has become
-intolerable: we have extra paths for small structs, big structs, *and* dynamic
-types now, so many code paths are replicated three times over: and if we added
-more variations in the ctf_type_t layout, as planned above, this would make
-things exponentially messier.
-
-So we can refactor things to avoid this reduplication, centralize all the
-file-format-specific stuff in one place, and permit nearly-arbitrary file format
-changes, upgrading and downgrading etc. We can do this by declaring that the
-largest form of the latest version of of ctf_type_t (i.e. ctf_type_t itself), as
-well as the latest versions of ctf_lmember_t etc, are an intermediate
-representation: rather than handling all the other forms on the fly in every
-function, we have a ctf_expand() that takes a ctf_file_t and all its vlen,
-translates it from whatever format it's in (v1, v3, v4 ctf_stype_t, whatever)
-into a v4 ctf_type_t and largest-format, and returns that in a new dynamically
-allocated lump allocated out of a pool for such things (so that any given type
-is allocated only once, saving time), and a ctf_shrink() that goes the other way
-in dynamic containers, returning an error code if you try to collapse something
-requiring v4 into a v3 file, etc: then everything that needs to work over CTF
-types can work over the latest file format version, and we can add complex new
-packing requirements and file format complexity without making having to change
-anything other than ctf_expand and ctf_shrink.
-
 # Format v4 improvements
 
 ## Properly denote the names of sections used in CTF dicts
