@@ -324,14 +324,6 @@ deduplicator doesn't even try to do that, but this makes it possible in future).
 An algorithm for actually deltafying hasn't been designed yet, though obviously
 it has something to do with Hamming distance minimization, like always.
 
-### CTF_K_NAME
-
-This reference type just specifies a new named type with a definition (and kind)
-identical to some other type. It is *not* the same as a CTF_K_TYPEDEF because,
-like CTF_K_SLICE or CTF_K_*_DELTA, it is not visible to the lookup API.  It's
-especially useful for big types like function types or structs.  It's possible
-we could merge this into CTF_K_DELTA (with a zero-length list).
-
 # Compression improvements
 
 Introduce LZMA compression and zstd compression (easy, but what happens if the
