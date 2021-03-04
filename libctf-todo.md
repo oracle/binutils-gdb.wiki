@@ -11,7 +11,45 @@ probably a good thing for someone else to try).
 
 # Format v4 improvements
 
+## Try to revive string chunking
+
+(Significant compactness improvement, as in, uncompressed file sizes 1/3 of what
+ they were. Difficulty: low because I already wrote it: this will be an early
+ experiment.)
+
+*Shrinks the strtab a lot, the single largest section in the dict.*
+
+Before I do anything else I'm going to try to revive the string chunking work,
+which tried to express as many strings as possible as references to a chunk
+table of references to strings, divided up at _ and lower-to-uppercase changes.
+This was ruined by the comparative incompressibility of the chunk indexes, so
+that the *compressed* dicts were often bigger than they were before.  We can try
+to bring that back by moving the chunk index section to *after* the string
+section and compressing everything *but* the chunk index section (conceptually
+dividing dicts into compressed and non-compressed regions, and moving the chunk
+index into the non-compressed region).  This might give us better compression
+overall: or worse. But it's easy to try, mostly already exists, and might give
+big wins, so let's see.
+
+Another possible enhancement rolled in from the strtab chunking code, which
+again may hurt compression and never be implemented (will test it, since this
+code is already written): once we know the size of the internal and external
+string tables (at link time), we can shrink the offsets of all string references
+in the CTF format correspondingly. Doing it on a bit-tight basis is ridiculous
+but we can certainly arrange to use 24-bit offsets if the strtabs do not exceed
+2^23 bytes in size, and 16-bit offsets if the strtabs do not exceed 2^15. This
+saves one byte per type, structure member, etc for nearly all CTF dictionaries
+(even without the structure member optimizations below), and two bytes per type
+for smaller ones.
+
 ## Properly denote the names of sections used in CTF dicts
+
+(Format flexibility against future changes of a sort which have already happned
+in the past. Priority: high. Difficulty: low.)
+
+*Lets dicts whose symbols and strings come from dicts other than .dynsym /
+ .dynstr work properly* (right now, we are forced to guess, with horrible
+ v3-only flags in the header that mean "no, look over here".)
 
 Right now, we are forced to guess whether the string and symbol table sections
 the CTF consumer uses are the same as those used by the producer, via a header
@@ -20,7 +58,42 @@ flag in the preamble.  Replace this with header fields giving the section names
 be needed to get hold of the external strtab), so we can be sure of always
 agreeing between producer and consumer.
 
+## Compression improvements
+
+(Major compactness improvements. Priority: high. Difficulty: moderate, entirely
+because of compatibility concerns on weird platforms.)
+
+*Obviously likely to have major dict size wins.*
+
+Introduce LZMA compression and zstd compression (easy, but what happens if the
+consumers do not have a libctf linked against the compressor of discourse?
+dlopen it! fail if we don't have it at all. What happens with .gnu_debugdata,
+which is defined to be LZMA-compressed?)
+
+Making zstd the standard compressor seems likely to be a major win (not in
+binutils, but *very* common by now, so if we dlopen it if necessary we can
+almost always rely on its being around: a linker option to turn on zlib or lzma
+instead seems likely to be good enough).
+
+Try Burrows-Wheeler compression of everything (or of just the strtab) before
+compression. Given that Burrows-Wheeler helps almost any compressor (bzip2 was
+nothing but Burrows-Wheeler and RLE) it might help a lot (but the time cost
+might be too high).
+
+Introduce a "trial serialization" phase, where we make trial decisions, try
+compressing, then adjust them and see if the compression improves.  Relatively
+expensive, but might have considerable gains someitmes.  (Current decisions we
+might adjust: the index / pad tradeoff for indexed symtab sections.)
+
 ## Drop CTF archives inside .ctf sections
+
+(Reduction in format complexity, space saving, possible further improvements in
+compactness in future: priority: medium. Difficulty: medium-high because of the
+need to avoid libctf API breaks.)
+
+*Space saving due to elimination of redundant headers, duplicated strings in
+ child dict CTF sections, and duplicated types in child dicts, which in this new
+ scheme can copy structure from existing types in other child dicts*
 
 New scheme (still under design) allowing the linker to cease producing CTF
 archives inside ELF objects when conflicting types are present: instead, labels
@@ -74,6 +147,13 @@ We do structure delta assignment (see CTF_K_DELTA below) right after this.
 
 ## Make the variable section redundant
 
+(Reduction in format complexity. Priority: moderate. Difficulty: moderate.)
+
+*This is strictly unnecessary now that we have the data object section. Unifying
+ this with the function info section as well (see below) means we gain the
+ ability to reference static variables and static functions from e.g. the
+ backtrace section without having to duplicate the work to do so.*
+
 It can be made redundant to the data object section given one format change, a
 new header field that gives an index to add to all indexes in the object index
 section.  You can then have a single data object section that contains both
@@ -85,6 +165,13 @@ index and you have the same feature for functions.
 
 ## Unify data object and function info sections
 
+(Reduction in format complexity. Priority: low. Difficulty: moderate.)
+
+*Symbols are symbols, no matter what kind they are. CTF only kept data and
+ function symbols in two different sections because it was using two different
+ formats for them. This is no longer true, so we can unify the two without
+ changing API or losing functionality.*
+
 Not only do these sections have names it is downright impossible to keep
 straight, they are redundant: now we store all function prototypes in the type
 section as CTF_K_FUNCTION symbols, a function symbol is in all useful respects
@@ -95,15 +182,37 @@ Unify them into one overarching symtab section.
 
 ## Record function prototypes somehow
 
+(Expressiveness improvement. Priority: moderate. Difficulty: low.)
+
+*Needed to generate useful headers from CTF. BTF can do it, we should make sure
+ our format is expressive enough to do the same thing.*
+
 This probably requires a change to the CTF_K_FUNCTION so that each arg is a
 string offset / type pair, not just a type.
 
 ## Record GCC attributes somehow
 
+(Expressiveness improvement. Priority and difficulty: probably low.)
+
+*Needed to express everything GCC can produce.*
+
 This one still needs thinking about. Could we treat it as a sort of type kind
-and dedup it? That's probably best...
+and dedup it? That's probably best... probably this is best represented as a
+bunch of strings and ints, perhaps with some way to indicate (function parameter
+brackets).  Most of the dedup is then done for us by the strtab dedupping :)
+
+## Float format improvements
+
+(Expressiveness improvement. Difficulty: low?)
+
+I don't really know enough about GCC's float formats to know what needs to be
+done here, but I do know there are at least some formats GCC can emit that we
+can't represent.  We can probably get space to encode them by dropping the
+concept CTF invented of "float bitfields", which of course don't exist.
 
 ## API change: make enumerated types slice-like
+
+(Expressiveness improvement. Priority and difficulty: low.)
 
 That is to say, rather than giving them a size themselves, like a sort of base
 type, make them into a type that holds a reference to the enumerand type, and
@@ -113,22 +222,21 @@ is closer to the actual type system, I think.)
 All existing callers should be happy with this, because ctf_type_reference on an
 enumerator is currently an error.
 
-## Try to revive string chunking
-
-The string chunking idea was ruined by the comparative incompressibility of the
-chunk indexes.  We can try to bring that back by moving the chunk index section
-to *after* the string section and compressing everything *but* the chunk index
-section (conceptually dividing dicts into compressed and non-compressed regions,
-and moving the chunk index into the non-compressed region).  This might give us
-better compression overall: or worse. But it's easy to try and might give big
-wins, so let's see.
-
 ## Ditch the sizehi/sizelo nonsense
+
+(Reduction in format complexity. Difficulty: very low.)
 
 Just use a uint64_t where appropriate.  (We still keep the uint32_t variants
 around, for compactness.)
 
 ## Type section compactness improvements
+
+(Expressiveness and compactness improvements. Priority: high. Difficulty: quite
+low now, most of the hard work is done.)
+
+*Bring back the size benefits of overlapping structures which we mostly lost
+ with format v3 because the space needed for a ctf_id_t grew so much. This is
+ really a regression fix :)*
 
 Extend CTF_K_FUNCTION to include arg names (BTF has this, it seems useful) and
 find some way to indicate that a function is unprototyped (no args, rather than
@@ -155,16 +263,12 @@ typedef struct ctf_ttype
 
 This is like ctf_stype_t except that one bit is taken from vlen in ctt_info to
 indicate that this type is encoded in a ttype. Only root-visible types with type
-kinds < 16, ctt_size/ctt_type that fit within 16 bits, and a suff can use this
-representation. Because it does not overlap the ctf_stype_t, this requires
-considerable rejigging of libctf to essentially introduce an intermediate
-representation we can work on instead of working in the raw type array, but the
-savings are significant for most containers (since most frequently-referenced
-types have low values), and dropping alignment requirements allows further
-flexibility elsewhere. But saving most space with this requires new structure
-members: Add new pre-emission optimization phase that shuffles type IDs so that
-frequently-referenced types end up at low IDs, and the types citing them can use
-ctf_ttype
+kinds < 16 bits, and ctt_size/ctt_type that fit within 16 bits, can use this
+representation.  The savings are significant for most dicts (since most
+frequently-referenced types have low values and we can easily sort things at
+dedup time to make this even more the case), and dropping alignment requirements
+allows further flexibility elsewhere.  But saving most space with this trick
+requires a new format for structure/union members.
 
 v4 structures and unions have a single word of variant data at the start, before the structure array:
 
@@ -180,8 +284,8 @@ ctf_lmember_t:
 <pre>
 typedef struct ctf_member
 {
-  unsigned short ctm_type;      /* Reference to type of member.  */
-  unsigned short ctm_offset;    /* Offset of this member in bits.  */
+  uint16_t ctm_type;            /* Reference to type of member.  */
+  uint16_t ctm_offset;          /* Offset of this member in bits.  */
   uint32_t ctm_name;            /* Reference to name in string table.  */
 } ctf_member_t;
 </pre>
@@ -193,56 +297,42 @@ structure for all members:
 <pre>
 typedef struct ctf_smember
 {
-  unsigned short ctm_type;      /* Reference to type of member.  */
-  unsigned short ctm_offset;    /* Offset of this member in bits.  */
-  unsigned short ctm_name;      /* Reference to name in string table.  */
+  uint16_t ctm_type;            /* Reference to type of member.  */
+  uint16_t ctm_offset;          /* Offset of this member in bits.  */
+  uint16_t ctm_name;            /* Reference to name in string table.  */
 } ctf_smember_t;
 </pre>
-(This structure is not naturally aligned, so requires code changes to allow
-non-aligned type arrays. This is planned in any case, because we need it for
-ctf_ttype_t above.)
+(This structure is not naturally aligned, but we now have code changes in place
+to allow for non-aligned type arrays, so that's fine. We need it for ctf_ttype_t
+above regardless.)
 
-This will usually only be possible when all structure members appear within the
-intenal string table, but this is the common case anyway. Because the strtab is
-sorted, this will usually also only work if conventional C structure names with
-constant prefixes within a structure are present. (A non-format-changing
-enhancement to the strtab writer may attempt to keep strings that encode a
-single structure's members together to increase the chance that this
-optimization is possible, but it is possible this will hurt compression more
-than it gains in compactness. It can be done by grouping strings in the atoms
-table into 'generations', incrementing the generation counter every time a
-structure is started and more than 2^15 bytes of strings have been written out
-in this generation, and emitting strtab entries in N passes, one generation at a
-time.)
+The format above will usually only be possible when all structure members appear
+within the internal string table, but this is the common case anyway. Because
+the strtab is sorted, this will usually also only work if conventional C
+structure names with constant prefixes within a structure are present.
 
-Another possible enhancement rolled in from the strtab chunking code, which
-again may hurt compression and never be implemented: once we know the size of
-the internal and external string tables, we can shrink the offsets of all string
-references in the CTF format correspondingly: doing it on a bit-tight basis is
-ridiculous but we can certainly arrange to use 24-bit offsets if the strtabs do
-not exceed 2^23 bytes in size, and 16-bit offsets if the strtabs do not exceed
-2^15. This saves one byte per type, structure member, etc for nearly all CTF
-dictionaries (even without the structure member optimizations above), and two
-bytes per type for smaller ones.
-
-Another roll-in from the strtab chunking work: if we arrange to move the
-external strtab bit into the LSB rather than the MSB on little-endian hosts, we
-can determine whether a string is in the external strtab by inspecting the first
-byte of all string offsets. (The endian-swapping code can flip this easily). We
-can then track the sizes of the external and internal strtrabs independently and
-use different offset sizes depending on which table this is a reference to! We
-can also reduce the average size of most offsets by constructing a mapping from
-offset to index at open time (treating the strtabs as arrays) and storing
-indexes instead: as this costs time, we indicate it with a flag in the header
-(or rather two, one per strtab) and only do it if it will reduce the offset size
-for this dictionary.
+(A non-format-changing future enhancement to the strtab writer may attempt to
+keep strings that encode a single structure's members together to increase the
+chance that this optimization is possible, but it is possible this will hurt
+compression more than it gains in compactness. It can be done by grouping
+strings in the atoms table into 'generations', incrementing the generation
+counter every time a structure is started and more than 2^15 bytes of strings
+have been written out in this generation, and emitting strtab entries in N
+passes, one generation at a time.)
 
 With all these optimizations simultaneously in force, structure members and
 generic type table entries drop to half their present size.
 
 ## Some new type kinds
 
-### CTF_K_DELTA and CTF_K_ALIAS
+### CTF_K_DELTA
+
+(Compactness improvements. Difficulty: moderate, but figuring out how to
+actually deltify things might be harder! Of course, that can happen later:
+all that's needed now is the format.)
+
+*Expressing structs in terms of the layout of other structs is an obvious space
+ win as soon as you have similar-looking but not identical structs.*
 
 This reference kind refers to an existing type (so far, structs, unions, or
 enums seem useful), but instead of a membership list it has a set of
@@ -316,35 +406,36 @@ yet. Is add/del-range enough, or do we also want "add this value to all enums"
 or something? probably not, that feels like a thing that would hardly ever be
 used...
 
-CTF_K_ALIAS is similar but much simpler: it just lets you say "this type is just
-like that one named in my ctt_type, look over there".  This lets children get
-deduplicated against types in other children (later on: right now the
-deduplicator doesn't even try to do that, but this makes it possible in future).
+# CTF_K_ALIAS
+
+(Compactness improvements. Difficulty: low. Priority: medium.)
+
+CTF_K_ALIAS is similar to CTF_K_DELTA but much simpler and works with all types,
+not just structs and unions: it just lets you say "this type is just like that
+one named in my ctt_type, look over there".  In combination with the label
+namespace stuff above, this lets children get deduplicated against types in
+other children (later on: right now the deduplicator doesn't even try to do
+that, but this makes it possible in future).
 
 An algorithm for actually deltafying hasn't been designed yet, though obviously
 it has something to do with Hamming distance minimization, like always.
 
-# Compression improvements
+## Later possible string chunking work
 
-Introduce LZMA compression and zstd compression (easy, but what happens if the
-consumers do not have a libctf linked against the compressor of discourse?
-dlopen it! fail if we don't have it at all. What happens with .gnu_debugdata,
-which is defined to be LZMA-compressed?)
+(Possible compactness improvements. Priority: low. Probably format v5.)
 
-Making zstd the standard compressor seems likely to be a major win (not in
-binutils, but *very* common by now, so if we dlopen it if necessary we can
-almost always rely on its being around: a linker option to turn on zlib or lzma
-instead seems likely to be good enough).
-
-Try Burrows-Wheeler compression of everything (or of just the strtab) before
-compression. Given that Burrows-Wheeler helps almost any compressor (bzip2 was
-nothing but Burrows-Wheeler and RLE) it might help a lot (but the time cost
-might be too high).
-
-Introduce a "trial serialization" phase, where we make trial decisions, try
-compressing, then adjust them and see if the compression improves.  Relatively
-expensive, but might have considerable gains someitmes.  (Current decisions we
-might adjust: the index / pad tradeoff for indexed symtab sections.)
+Another roll-in from the strtab chunking work, but not fully implemented so may
+be done much, much later: if we arrange to move the external strtab bit into the
+LSB rather than the MSB on little-endian hosts, we can determine whether a
+string is in the external strtab by inspecting the first byte of all string
+offsets. (The endian-swapping code can flip this easily). We can then track the
+sizes of the external and internal strtrabs independently and use different
+offset sizes depending on which table this is a reference to! We can also reduce
+the average size of most offsets by constructing a mapping from offset to index
+at open time (treating the strtabs as arrays) and storing indexes instead: as
+this costs time, we indicate it with a flag in the header (or rather two, one
+per strtab) and only do it if it will reduce the offset size for this
+dictionary.
 
 # Deduplicator improvements
 
