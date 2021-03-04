@@ -38,12 +38,6 @@ are looking at now, this is a cycle.  If the slot is blank, fill it out.
 That suffices. It can take up to half the current recursion depth to spot a
 cycle, but it will always spot it in the end.
 
-# Testsuite failures observed in crosses
-
-Failures are observed in crosses from x86_64-pc-cygwin to x86_64-pc-linux-gnu
-which need investigation: something is up with the linker symbol emission or
-something, I think.
-
 # Missing features
 
 ## Add caching to ctf_archive_iter
