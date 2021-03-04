@@ -9,12 +9,6 @@ probably a good thing for someone else to try).
 
 (Backtrace section not documented at all yet, but it will happen.)
 
-# libctf testsuite
-
-We'd like to test ctf_symbol_next in all three cases (dynamic symtab, indexed
-symtab, unindexed symtab). Even ld -r tests only test the indexed and unindexed
-cases, not dynamic...
-
 # Format v4 improvements
 
 ## Properly denote the names of sections used in CTF dicts
