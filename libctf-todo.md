@@ -210,6 +210,13 @@ done here, but I do know there are at least some formats GCC can emit that we
 can't represent.  We can probably get space to encode them by dropping the
 concept CTF invented of "float bitfields", which of course don't exist.
 
+## Ditch the sizehi/sizelo nonsense
+
+(Reduction in format complexity. Difficulty: very low.)
+
+Just use a uint64_t where appropriate.  (We still keep the uint32_t variants
+around, for compactness.)
+
 ## API change: make enumerated types slice-like
 
 (Expressiveness improvement. Priority and difficulty: low.)
@@ -221,13 +228,6 @@ is closer to the actual type system, I think.)
 
 All existing callers should be happy with this, because ctf_type_reference on an
 enumerator is currently an error.
-
-## Ditch the sizehi/sizelo nonsense
-
-(Reduction in format complexity. Difficulty: very low.)
-
-Just use a uint64_t where appropriate.  (We still keep the uint32_t variants
-around, for compactness.)
 
 ## Type section compactness improvements
 
