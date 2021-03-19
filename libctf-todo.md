@@ -217,6 +217,31 @@ concept CTF invented of "float bitfields", which of course don't exist.
 Just use a uint64_t where appropriate.  (We still keep the uint32_t variants
 around, for compactness.)
 
+# Array format improvements
+
+(Compactness improvement.  Difficulty: low.)
+
+The ctf_array_t is notably faulty, a fault inherited from Solaris:
+
+typedef struct ctf_array
+{
+  uint32_t cta_contents;	/* Reference to type of array contents.  */
+  uint32_t cta_index;		/* Reference to type of array index.  */
+  uint32_t cta_nelems;		/* Number of elements.  */
+} ctf_array_t;
+
+This is entirely silly.  The index type in a C-like language is fixed, so we
+don't need to return it (or, rather, we can always just return 'int' (or
+ptrdiff_t, if available) from the API and eschew storing it anywhere).  The
+element type should, like typedefs and others, be stored in the ctt_type
+member of the ctf_type_t: and that leaves us with the ctf_array containing
+a single member, the element count, which is the wrong type!  You can have up
+to ptrdiff_t elements in an array, so we should store this either in a uint64_t
+or a ULEB. Even using a uint64_t still saves space over what we do now.
+
+So the vlen becomes a single uint64_t or ULEB, nothing more, no need for a
+ctf_array_t.
+
 ## API change: make enumerated types slice-like
 
 (Expressiveness improvement. Priority and difficulty: low.)
