@@ -219,7 +219,7 @@ around, for compactness.)
 
 # Array format improvements
 
-(Compactness improvement.  Difficulty: low.)
+(Expressiveness improvement.  Difficulty: low.)
 
 The ctf_array_t is notably faulty, a fault inherited from Solaris:
 
@@ -230,17 +230,18 @@ typedef struct ctf_array
   uint32_t cta_nelems;		/* Number of elements.  */
 } ctf_array_t;
 
-This is entirely silly.  The index type in a C-like language is fixed, so we
-don't need to return it (or, rather, we can always just return 'int' (or
-ptrdiff_t, if available) from the API and eschew storing it anywhere).  The
-element type should, like typedefs and others, be stored in the ctt_type
-member of the ctf_type_t: and that leaves us with the ctf_array containing
-a single member, the element count, which is the wrong type!  You can have up
-to ptrdiff_t elements in an array, so we should store this either in a uint64_t
-or a ULEB. Even using a uint64_t still saves space over what we do now.
+This is entirely silly.  The element type should, like typedefs and others, be
+stored in the ctt_type member of the ctf_type_t: and the element count is the
+wrong type!  You can have up to ptrdiff_t elements in an array, so we should
+store this either in a uint64_t or a ULEB.  So the ctf_array changes to
 
-So the vlen becomes a single uint64_t or ULEB, nothing more, no need for a
-ctf_array_t.
+typedef struct ctf_array
+{
+  uint32_t cta_index;		/* Reference to type of array index.  */
+  uint64_t cta_nelems;		/* Number of elements.  */
+} ctf_array_t;
+
+which is the same size as what we have now, but lets us represent more arrays.
 
 ## API change: make enumerated types slice-like
 
