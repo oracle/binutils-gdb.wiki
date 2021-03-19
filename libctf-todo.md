@@ -323,6 +323,20 @@ passes, one generation at a time.)
 With all these optimizations simultaneously in force, structure members and
 generic type table entries drop to half their present size.
 
+## Line numbers?
+
+(Speculative. Expressiveness improvement.  Not really designed yet.)
+
+We probably want *multiple* file/line/col per type (i.e. a list) to avoid
+spurious conflicts for identical types in different source files.  Probably best
+done via a one-bit info flag that adds file/line info to the start of the vlen
+that is otherwise present: the filenames are straight strtab refs, though they
+might not be able to come out of the external string table because the .dynstr
+doesn't contain such things.
+
+(Variables, func/data objects etc don't get these: only the underlying types
+need them.)
+
 ## Some new type kinds
 
 ### CTF_K_DELTA
