@@ -501,6 +501,12 @@ are looking at now, this is a cycle.  If the slot is blank, fill it out.
 That suffices. It can take up to half the current recursion depth to spot a
 cycle, but it will always spot it in the end.
 
+# Bugs
+
+objcopy --strip-symbol can corrupt the symtypetab, and may carry across
+references to an ELF strtab that isn't there any more.  objcopy should relink
+the CTF section to avoid this (avoiding type section deduplication).
+
 # Missing features
 
 ## Add caching to ctf_archive_iter
