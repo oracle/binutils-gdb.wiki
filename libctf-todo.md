@@ -503,9 +503,17 @@ cycle, but it will always spot it in the end.
 
 # Bugs
 
+## symtypetab corruption via objcopy
+
 objcopy --strip-symbol can corrupt the symtypetab, and may carry across
 references to an ELF strtab that isn't there any more.  objcopy should relink
 the CTF section to avoid this (avoiding type section deduplication).
+
+## Rewrite ctf_lookup_by_name
+
+This function is a tangled and underspecified mess, with three nasty bugs so
+far, two of which could have turned into buffer overruns. It needs a rewrite to
+be actually maintainable.
 
 # Missing features
 
