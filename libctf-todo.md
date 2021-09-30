@@ -85,66 +85,6 @@ compressing, then adjust them and see if the compression improves.  Relatively
 expensive, but might have considerable gains someitmes.  (Current decisions we
 might adjust: the index / pad tradeoff for indexed symtab sections.)
 
-## Drop CTF archives inside .ctf sections
-
-(Reduction in format complexity, space saving, possible further improvements in
-compactness in future: priority: medium. Difficulty: medium-high because of the
-need to avoid libctf API breaks.)
-
-*Space saving due to elimination of redundant headers, duplicated strings in
- child dict CTF sections, and duplicated types in child dicts, which in this new
- scheme can copy structure from existing types in other child dicts*
-
-New scheme (still under design) allowing the linker to cease producing CTF
-archives inside ELF objects when conflicting types are present: instead, labels
-gain the new semantics of imposing namespaces over the types they contain, and
-each TU gets a labelled region of type space of its own. With a bit of trickery
-we can make this transparent to users (except that they don't need to
-ctf_import() the parent container any more, but that's OK, that is compatibly
-signalled by not giving the child ctf_file_t's a parent label.)
-
-### Implementation maunderings
-
-We still *retain* CTF archives and parent/child relationships, both because they
-might be useful for use cases like the kernel (with huge numbers of
-rarely-accessed sections), but in ELF objects by default we use labels as
-namespaces.
-
-Data structure revisions for this are quite painful.  Labelled-namespace CTF
-dicts appear like transparent ctf_archive_t's (with ctfi_archive set in the
-ctf_archive_internal), but we *also* return (and populate ctfi_dicts with)
-ctf_dict_namespace's.  A struct ctf_namespace is the new internal name for what
-is returned to users as a ctf_dict_t: it contains a struct ctf_dict_ir_t pointer
-(ctf_dict_ir_t is what is now called struct ctf_dict), a refcount, and a current
-namespace string.  Internally we use this to look up things in the right
-namespace in the ctf_dict_ir_t as needed.
-
-The ctf_{structs,unions,enums,name} and ctf_lookups fields in the ctf_dict_ir_t
-turn into a ctf_dynhash_t of namespace labels pointing to a struct of the above;
-the default namespace is ".ctf", of course.  This means we can add namespaces in
-any order we like.  We also have a range table (i.e. a btree, in array form)
-letting us map from type ID to namespace label.  We add namespaces via
-ctf_label_set() (which is currently declared but not defined), which sets the
-label assigned to new additions from now on: existing labels cannot be reused,
-which ensures the set of labels still tiles the type ID space.  Labels gain a
-*parent label* (and ctf_label_set is augmented accordingly: not an API break
-since this function doesn't actually exist yet), so that in time we can have
-hierarchies more than two deep :) the label section contents is augmented to a
-(label, parent, type) triplet accordingly.
-
-Linking using labels is easy enough -- we link exactly like we do now, then
-right after structure member emission we go over all child dicts in ASCIibetical
-order by name, set the current label in the parent to the child's cuname,
-remember the next type ID to be assigned in the parent at this point (call it
-the *base*), and emit their contents into the parent one by one: all types
-encountered that reference types in the child namespace are rewritten so that
-instead of being 0x80000000+N they are base+N.  Then we drop the child dicts.
-Doing this post facto means we don't need to worry about the fact that we don't
-know the number of types in any child TU when we start type emission (and thus
-we don't know at what type ID later child TUs will start).
-
-We do structure delta assignment (see CTF_K_DELTA below) right after this.
-
 ## Make the variable section redundant
 
 (Reduction in format complexity. Priority: moderate. Difficulty: moderate.)
@@ -217,7 +157,7 @@ concept CTF invented of "float bitfields", which of course don't exist.
 Just use a uint64_t where appropriate.  (We still keep the uint32_t variants
 around, for compactness.)
 
-# Array format improvements
+## Array format improvements
 
 (Expressiveness improvement.  Difficulty: low.)
 
@@ -362,6 +302,68 @@ doesn't contain such things.
 
 (Variables, func/data objects etc don't get these: only the underlying types
 need them.)
+
+# Format V5 improvements
+
+## Drop CTF archives inside .ctf sections
+
+(Reduction in format complexity, space saving, possible further improvements in
+compactness in future: priority: medium. Difficulty: medium-high because of the
+need to avoid libctf API breaks.)
+
+*Space saving due to elimination of redundant headers, duplicated strings in
+ child dict CTF sections, and duplicated types in child dicts, which in this new
+ scheme can copy structure from existing types in other child dicts*
+
+New scheme (still under design) allowing the linker to cease producing CTF
+archives inside ELF objects when conflicting types are present: instead, labels
+gain the new semantics of imposing namespaces over the types they contain, and
+each TU gets a labelled region of type space of its own. With a bit of trickery
+we can make this transparent to users (except that they don't need to
+ctf_import() the parent container any more, but that's OK, that is compatibly
+signalled by not giving the child ctf_file_t's a parent label.)
+
+### Implementation maunderings
+
+We still *retain* CTF archives and parent/child relationships, both because they
+might be useful for use cases like the kernel (with huge numbers of
+rarely-accessed sections), but in ELF objects by default we use labels as
+namespaces.
+
+Data structure revisions for this are quite painful.  Labelled-namespace CTF
+dicts appear like transparent ctf_archive_t's (with ctfi_archive set in the
+ctf_archive_internal), but we *also* return (and populate ctfi_dicts with)
+ctf_dict_namespace's.  A struct ctf_namespace is the new internal name for what
+is returned to users as a ctf_dict_t: it contains a struct ctf_dict_ir_t pointer
+(ctf_dict_ir_t is what is now called struct ctf_dict), a refcount, and a current
+namespace string.  Internally we use this to look up things in the right
+namespace in the ctf_dict_ir_t as needed.
+
+The ctf_{structs,unions,enums,name} and ctf_lookups fields in the ctf_dict_ir_t
+turn into a ctf_dynhash_t of namespace labels pointing to a struct of the above;
+the default namespace is ".ctf", of course.  This means we can add namespaces in
+any order we like.  We also have a range table (i.e. a btree, in array form)
+letting us map from type ID to namespace label.  We add namespaces via
+ctf_label_set() (which is currently declared but not defined), which sets the
+label assigned to new additions from now on: existing labels cannot be reused,
+which ensures the set of labels still tiles the type ID space.  Labels gain a
+*parent label* (and ctf_label_set is augmented accordingly: not an API break
+since this function doesn't actually exist yet), so that in time we can have
+hierarchies more than two deep :) the label section contents is augmented to a
+(label, parent, type) triplet accordingly.
+
+Linking using labels is easy enough -- we link exactly like we do now, then
+right after structure member emission we go over all child dicts in ASCIibetical
+order by name, set the current label in the parent to the child's cuname,
+remember the next type ID to be assigned in the parent at this point (call it
+the *base*), and emit their contents into the parent one by one: all types
+encountered that reference types in the child namespace are rewritten so that
+instead of being 0x80000000+N they are base+N.  Then we drop the child dicts.
+Doing this post facto means we don't need to worry about the fact that we don't
+know the number of types in any child TU when we start type emission (and thus
+we don't know at what type ID later child TUs will start).
+
+We do structure delta assignment (see CTF_K_DELTA below) right after this.
 
 ## Some new type kinds
 
