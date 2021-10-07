@@ -195,6 +195,15 @@ is closer to the actual type system, I think.)
 All existing callers should be happy with this, because ctf_type_reference on an
 enumerator is currently an error.
 
+## Record the size of pointers
+
+(Expressiveness improvement. Priority and difficulty: low.)
+
+After the size of enumerated types, the size of pointers is the last hardcoded
+type-related data in libctf.  We should instead record this in a new header
+field, so the compiler can tell libctf when pointer sizes change with no need
+for libctf to change at all.
+
 ## Type section compactness improvements
 
 (Expressiveness and compactness improvements. Priority: high. Difficulty: quite
