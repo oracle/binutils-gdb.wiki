@@ -514,6 +514,15 @@ cycle, but it will always spot it in the end.
 
 # Bugs
 
+## ctf_symbol_next returning nonsense as type IDs
+
+The precise circumstances are not yet known: reports are that this happens when
+running it over object files, but this is hard to understand because ld does
+just that (see ctf-link.c:ctf_link_deduplicating_one_symtypetab) and it works
+fine.
+
+Track it down and fix it.
+
 ## symtypetab corruption via objcopy
 
 objcopy --strip-symbol can corrupt the symtypetab, and may carry across
