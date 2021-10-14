@@ -637,3 +637,8 @@ passes it to the first such function).
 ## Attribute lookup
 
 This needs a libctf API function of some sort.
+
+# Documentation
+
+We need some: in the header file at least, but ideally also in info and manpage,
+generated from a single source (possibly the header file?).
