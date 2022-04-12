@@ -42,6 +42,14 @@ saves one byte per type, structure member, etc for nearly all CTF dictionaries
 (even without the structure member optimizations below), and two bytes per type
 for smaller ones.
 
+## Tail-merge the strtab
+
+This is trivially done by sorting twice, first on the reversed strings in the
+strtab, then turning all possible strings into tail pointers (easy now they're
+all adjacent), then sorting the new smaller set lexicographically as now.
+(Not sure if the complexity is worth it after chunking is in force, but it's
+worth a try: and if chunking doesn't work out, it's definitely worth it.)
+
 ## Properly denote the names of sections used in CTF dicts
 
 (Format flexibility against future changes of a sort which have already happned
