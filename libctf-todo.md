@@ -531,16 +531,6 @@ fine.
 
 Track it down and fix it.
 
-## symtypetab corruption via objcopy
-
-objcopy --strip-symbol can corrupt the symtypetab, and may carry across
-references to an ELF strtab that isn't there any more.  objcopy should relink
-the CTF section to avoid this (avoiding type section deduplication).
-
-Worse: objcopy --keep-symbol does the same thing, and rpmbuild's
-find-debuginfo.sh runs this. So every RPM comes out of rpmbuild with a
-corrupted symtypetab!
-
 ## Rewrite ctf_lookup_by_name
 
 This function is a tangled and underspecified mess, with three nasty bugs so
