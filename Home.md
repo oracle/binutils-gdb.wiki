@@ -5,8 +5,5 @@ All the work here is meant to be submitted to the main Binutils and Gdb reposito
 
 ## Compact Type Format (CTF)
 We also maintain here some information about CTF (Compact Type Format).
-You can also join our mailing list about CTF discussions and future plans here: https://ctfstd.org/. You can subscribe to the CTF mailing lists here:  [ctf+subscribe@ctfstd.org](ctf+subscribe@ctfstd.org)
-The archives are here: [https://ctfstd.org/archives/ctf/](https://ctfstd.org/archives/ctf/)
 
-## gprofng
-[To be added]
+
