@@ -520,6 +520,14 @@ are looking at now, this is a cycle.  If the slot is blank, fill it out.
 That suffices. It can take up to half the current recursion depth to spot a
 cycle, but it will always spot it in the end.
 
+## Reduce spurious forward creation
+
+Currently we create forwards in the shared dict whenever anything refers to a
+conflicted type for which stubs are creatable at all.  But in share-duplicated
+mode, we are sometimes creating these when the "conflicted" type actually has
+only one reference and should be in the shared dict.  Investigate why and fix
+it.  (Example: the kernel's struct mnt_namespace.)
+
 # Bugs
 
 ## ctf_symbol_next returning nonsense as type IDs
