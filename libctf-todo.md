@@ -9,6 +9,43 @@ probably a good thing for someone else to try).
 
 (Backtrace section not documented at all yet, but it will happen.)
 
+# API improvements not requiring a format bump
+
+## Handling of ambiguous types and things that point to them
+
+Right now if you find a type in the parent dict, unless it's a struct or union
+there is *no* indication that it might be ambiguous: the assumption is that if
+the caller cares about that she'll be asking from the perspective of the child
+dict she cares about the definition in. This means that anyone who cares about
+all of them, or is working from the perspective of the root dict, has to hunt
+these things down themselves.
+
+This is needlessly annoying and inefficient, and we already have suitable
+machinery to make it much better.
+
+The ctf_arc_symbol_* functions, which look up a symbol in an archive and return
+whichever the first dict is it appears in, were added because symbols have types
+defined in only *one* dict, so you were sure to need a way to hunt them down:
+but we should have something similar for all types.
+
+Probably the right way to do this is to implement ctf_arc_{thing}_next()
+iterators that return (dict, type) pairs for other things you can look up by
+(variables, etc) and then a ctf_arc_{thing}() that just grabs the first item off
+the iterator.
+
+Things that spring to mind: ctf_arc_lookup_by_name, ctf_arc_variable_next...
+but the most important one is ctf_arc_lookup_ambiguous, which is passed an
+*existing type* which may be ambiguous and hands back the *next* one (using
+an internally-cached iterator). This means you can resolve ambiguous types
+by just repeatedly doing
+
+while ((type = ctf_arc_lookup_ambiguous_next (arc, &dict, &i, &type)) != CTF_ERR) ...
+
+You can have a variant that conceals the iterator (inside the ctf_archive_t) so
+you don't need to worry about managing it:
+
+while ((type = ctf_arc_lookup_ambiguous (arc, &dict, &type)) != CTF_ERR) ...
+
 # Format v4 improvements
 
 ## Try to revive string chunking
