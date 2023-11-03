@@ -228,6 +228,11 @@ typedef struct ctf_array
 
 which is the same size as what we have now, but lets us represent more arrays.
 
+## Per-thread variables
+
+We should handle __thread variables in the symbol table somehow. (Global
+__thread variables are rare, but do exist.)
+
 ## API change: make enumerated types slice-like
 
 (Expressiveness improvement. Priority and difficulty: low.)
@@ -589,6 +594,14 @@ be actually maintainable.
 ctf_archive_next exploits the new dict caching machinery, but ctf_archive_iter
 doesn't.  Fix this (probably by re-expressing ctf_archive_iter in terms of
 ctf_archive_next).
+
+## Deduplicate on addition to dynamic dicts
+
+It would be easy to hash types on addition to dynamic dicts using the exact same
+code that the deduplicator already uses to hash types during deduplication.  We
+can store those and then automatically return existing types if a hash matches,
+giving us immediate dedup of things like cvr-qual and pointer chains and a
+possible large memory saving for some use cases.
 
 # Lookup improvements
 
