@@ -562,6 +562,13 @@ are looking at now, this is a cycle.  If the slot is blank, fill it out.
 That suffices. It can take up to half the current recursion depth to spot a
 cycle, but it will always spot it in the end.
 
+## Consider enumerators with conflicting enumerands to be conflicting
+
+Right now we don't consider enumerands at all: but if two enumerators have the
+same enumerand with different values, no C translation unit could include both
+and references to the enumerand would have unclear value. Clearly this is
+conflicting!
+
 ## Reduce spurious forward creation
 
 Currently we create forwards in the shared dict whenever anything refers to a
@@ -619,12 +626,34 @@ it's good enough for what it does. The problems lie elsewhere:
 
 ## enum member lookup
 
-Wei-min reports that this may be broken. Cause unknown as yet.
+Wei-min reports that this may be broken. Cause unknown as yet. (No further
+reports: ignore?)
+
+## enumerand lookup
+
+We want a way to look up enumerands by value, and report them all, in dicts
+and across archives.
+
+## ctf_type_encoding must work on any type chain terminating with an integral type
+
+In particular, it must work on slices of typedefs, as long as those typedefs are
+ultimately typedefs of ints or enums.
 
 ## Allow the underlying size of an enum to be defined
 
 GCC can set this, but we can't: we hardwire it to a size plucked out of the air
 (the 'machine model').
+
+## ctf_arc_lookup_by_name
+
+We want this, akin to ctf_arc_lookup_by_symbol, for finding the first instance
+of a name in an archive. (We probably also want an iterator to get all of them.)
+
+## Lookup by name should prefer non-bitfields
+
+If there are (non-slice) named basic types with nonzero bit_offset, and
+non-bitfield types with the same name, the non-bitfield should always be
+returned.
 
 ## Lookup of type chains terminating in deduplicated ambiguous types
 
